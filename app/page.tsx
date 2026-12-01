@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { CalculateRequest, CalculateResponse, MaritalStatus } from '@/lib/api/types';
+import type { CalculateRequest, CalculateResponse, ContributionSplit, MaritalStatus } from '@/lib/api/types';
 import { calculate } from '@/lib/api/calculate';
 import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
 
@@ -16,6 +16,61 @@ function labelPerson(person: 'taxpayer' | 'spouse' | null | undefined): string {
   if (person === 'taxpayer') return 'Taxpayer';
   if (person === 'spouse') return 'Spouse';
   return 'None';
+}
+
+const money = (n: number) => `$${n.toLocaleString('en-CA', { maximumFractionDigits: 0 })}`;
+
+const SPLIT_ROWS = [
+  ['Taxpayer RRSP', 'taxpayerRrsp'],
+  ['Spouse RRSP', 'spouseRrsp'],
+  ['Taxpayer FHSA', 'taxpayerFhsa'],
+  ['Spouse FHSA', 'spouseFhsa'],
+] as const;
+
+function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'error'; split: ContributionSplit | null }) {
+  return (
+    <div className="rounded-xl bg-gray-50 p-4">
+      <div className="text-sm text-gray-600">RRSP and FHSA split between spouses</div>
+      {status === 'running' && <div className="mt-1 text-sm">Finding the best split…</div>}
+      {status === 'error' && <div className="mt-1 text-sm text-red-700">Could not work out the best split.</div>}
+      {status === 'done' && split && split.householdGain === 0 && (
+        <div className="mt-1 text-sm">Your current split is already the best one.</div>
+      )}
+      {status === 'done' && split && split.householdGain > 0 && (
+        <>
+          <div className="mt-1 text-lg font-semibold">Save {money(split.householdGain)} by changing who deducts</div>
+          <table className="mt-2 w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-600">
+                <th className="py-1 font-normal"></th>
+                <th className="py-1 font-normal">Now</th>
+                <th className="py-1 font-normal">Best</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SPLIT_ROWS.map(([label, key]) => (
+                <tr key={key} className="border-t">
+                  <td className="py-1">{label}</td>
+                  <td className="py-1">{money(split.current[key])}</td>
+                  <td className="py-1 font-semibold">{money(split.best[key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-2 text-xs text-gray-600">
+            A spousal RRSP lets the higher earner contribute to the other spouse&apos;s plan and still claim the deduction.
+          </div>
+        </>
+      )}
+      {status === 'done' && split && split.notes.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-xs text-gray-600">
+          {split.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -348,6 +403,21 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CalculateResponse | null>(null);
+  const [split, setSplit] = useState<ContributionSplit | null>(null);
+  const [splitStatus, setSplitStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const splitWorker = useRef<Worker | null>(null);
+  const splitRequestId = useRef(0);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('../lib/workers/contributionSplit.worker.ts', import.meta.url));
+    worker.onmessage = (e: MessageEvent<{ id: number; split?: ContributionSplit | null; error?: string }>) => {
+      if (e.data.id !== splitRequestId.current) return; // a newer calculation replaced this one
+      setSplit(e.data.split ?? null);
+      setSplitStatus(e.data.error ? 'error' : 'done');
+    };
+    splitWorker.current = worker;
+    return () => worker.terminate();
+  }, []);
 
   const [household, setHousehold] = useState<HouseholdForm>({
     province: 'ON',
@@ -390,8 +460,16 @@ export default function HomePage() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setSplit(null);
+    setSplitStatus('idle');
     try {
-      setResult(calculate(request));
+      const res = calculate(request);
+      setResult(res);
+      if (res.spouse && splitWorker.current) {
+        splitRequestId.current += 1;
+        setSplitStatus('running');
+        splitWorker.current.postMessage({ id: splitRequestId.current, request });
+      }
     } catch (e: any) {
       setError(e?.message ?? 'Unknown error');
     } finally {
@@ -628,6 +706,8 @@ export default function HomePage() {
                 </div>
               </div>
             )}
+
+            {result.spouse && <SplitCard status={splitStatus} split={split} />}
           </div>
 
           <div className="mt-6 grid gap-6">

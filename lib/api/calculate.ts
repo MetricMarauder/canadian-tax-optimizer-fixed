@@ -1,21 +1,19 @@
 import { ZodError } from 'zod';
-import type { CalculateResponse } from '@/lib/api/types';
+import type { CalculateRequest, CalculateResponse, ContributionSplit } from '@/lib/api/types';
 import { CalculateRequestSchema } from '@/lib/api/schema';
-import { calculateOptimizedHousehold } from '@/lib/tax/household';
+import { calculateOptimizedHouseholdFromItems } from '@/lib/tax/household';
+import { optimizeContributionSplit } from '@/lib/tax/contributionSplit';
+import { RULE_ITEMS } from '@/lib/rules/catalog';
 
-/**
- * Validates a request and runs the household calculation. Runs entirely in the
- * browser, so no income data is sent to a server.
- */
-export function calculate(input: unknown): CalculateResponse {
+function parse(input: unknown): CalculateRequest {
   try {
     const parsed = CalculateRequestSchema.parse(input);
     // The household's province applies to both returns (residence on December 31).
-    return calculateOptimizedHousehold({
+    return {
       ...parsed,
       taxpayer: { ...parsed.taxpayer, province: parsed.province },
       spouse: parsed.spouse ? { ...parsed.spouse, province: parsed.province } : undefined,
-    });
+    };
   } catch (e) {
     if (e instanceof ZodError) {
       const msg = e.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
@@ -23,4 +21,20 @@ export function calculate(input: unknown): CalculateResponse {
     }
     throw e;
   }
+}
+
+/**
+ * Validates a request and runs the household calculation. Runs entirely in the
+ * browser, so no income data is sent to a server.
+ */
+export function calculate(input: unknown): CalculateResponse {
+  return calculateOptimizedHouseholdFromItems(parse(input), RULE_ITEMS);
+}
+
+/**
+ * Best split of the household's RRSP and FHSA deductions between spouses, or undefined for a
+ * single filer. Takes about a second, so the page runs it in a Web Worker.
+ */
+export function calculateContributionSplit(input: unknown): ContributionSplit | undefined {
+  return optimizeContributionSplit(parse(input), RULE_ITEMS);
 }

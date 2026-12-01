@@ -177,6 +177,22 @@ export type ReturnResult = {
   explanation: ExplanationRow[];
 };
 
+export type ContributionAmounts = {
+  taxpayerRrsp: number;
+  spouseRrsp: number;
+  taxpayerFhsa: number;
+  spouseFhsa: number;
+};
+
+/** Best split of the household's RRSP and FHSA deductions between spouses. */
+export type ContributionSplit = {
+  current: ContributionAmounts;
+  best: ContributionAmounts;
+  /** Extra refund plus benefits from switching to `best` (0 if the current split is already best). */
+  householdGain: number;
+  notes: string[];
+};
+
 export type CalculateResponse = {
   household: {
     refundOrOwing: number;
