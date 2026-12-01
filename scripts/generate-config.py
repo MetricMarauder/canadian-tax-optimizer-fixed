@@ -351,7 +351,7 @@ def config_2025():
 def config_2026():
     c = config_2025()
     c["year"] = 2026
-    est = "(estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)"
+    est = "(estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)"
 
     c["federal"].update({
         "brackets": brackets([58523, 117045, 181440, 258482], [0.14, 0.205, 0.26, 0.29, 0.33]),

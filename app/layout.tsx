@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 const NAV = [
+  ['/guides', 'Tax guides'],
   ['/about', 'About'],
   ['/privacy', 'Privacy'],
   ['/disclaimer', 'Disclaimer'],

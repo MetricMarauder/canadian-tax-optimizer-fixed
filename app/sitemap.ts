@@ -1,14 +1,24 @@
 import type { MetadataRoute } from 'next';
+import { GUIDES, provinceGuideHref } from '@/lib/guides';
 import { SITE_URL } from '@/lib/site';
+import { PROVINCES } from '@/lib/tax/config';
 
 export const dynamic = 'force-static';
 
 export default function sitemap(): MetadataRoute.Sitemap {
+  const page = (path: string, priority: number, changeFrequency: 'monthly' | 'yearly' = 'yearly') => ({
+    url: `${SITE_URL}${path}`,
+    changeFrequency,
+    priority,
+  });
   return [
-    { url: `${SITE_URL}/`, changeFrequency: 'monthly', priority: 1 },
-    { url: `${SITE_URL}/about`, changeFrequency: 'yearly', priority: 0.5 },
-    { url: `${SITE_URL}/privacy`, changeFrequency: 'yearly', priority: 0.3 },
-    { url: `${SITE_URL}/disclaimer`, changeFrequency: 'yearly', priority: 0.3 },
-    { url: `${SITE_URL}/contact`, changeFrequency: 'yearly', priority: 0.3 },
+    page('/', 1, 'monthly'),
+    page('/guides', 0.8, 'monthly'),
+    ...GUIDES.map((g) => page(g.href, 0.7)),
+    ...PROVINCES.map((p) => page(provinceGuideHref(p.code), 0.7)),
+    page('/about', 0.4),
+    page('/privacy', 0.2),
+    page('/disclaimer', 0.2),
+    page('/contact', 0.2),
   ];
 }

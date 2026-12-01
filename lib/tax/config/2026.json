@@ -91,7 +91,7 @@
       "_note": "2026 CWB amounts are estimates (2025 × 1.02)."
     },
     "gstHst": {
-      "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)",
+      "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
       "baseAdult": 363,
       "baseSpouse": 363,
       "baseSingleParentFirstChild": 363,
@@ -104,7 +104,7 @@
       "reductionRate": 0.05
     },
     "ccb": {
-      "_note": "CCB for July 2027–June 2028 (estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)",
+      "_note": "CCB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
       "under6": 8320,
       "age6to17": 7021,
       "threshold1": 39002,
@@ -374,7 +374,7 @@
       "notes": [
         "OEPTC uses the non-senior calculation; the senior version (higher maximum, age 64+) is not modelled.",
         "OEPTC single-person threshold is assumed equal to the OSTC single threshold ($29,047).",
-        "OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 (estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)",
+        "OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
         "CARE table assumed unchanged for 2026."
       ],
       "surtax": [
@@ -1239,7 +1239,7 @@
           "reductionRate": 0.1
         },
         "solidarity": {
-          "_note": "July 2027–June 2028 (estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)",
+          "_note": "July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
           "qstBasic": 370,
           "qstSpouse": 370,
           "qstLivingAlone": 175,
@@ -1250,7 +1250,7 @@
           "rate": 0.06
         },
         "familyAllowance": {
-          "_note": "Calendar 2027 (estimate: 2025-return amounts indexed ~2%; replace when CRA publishes July 2027 amounts)",
+          "_note": "Calendar 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
           "twoParentMax": 3068,
           "twoParentMin": 1221,
           "singleParentMax": 4145,
