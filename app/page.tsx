@@ -10,7 +10,10 @@ import type {
   MaritalStatus,
   ReturnResult,
 } from '@/lib/api/types';
+import Link from 'next/link';
+import { GuideLinks } from '@/components/GuideLinks';
 import { calculate } from '@/lib/api/calculate';
+import { provinceGuideHref } from '@/lib/guides';
 import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
 
 // ---------------------------------------------------------------------------------------------
@@ -497,7 +500,10 @@ function Results({
         </p>
         <p className="mt-1 text-4xl font-bold tabular-nums">{money(Math.abs(h.refundOrOwing))}</p>
         <p className="mt-2 text-sm opacity-90">
-          {result.year} tax year · {result.taxpayer.provincial.name}
+          {result.year} tax year · {result.taxpayer.provincial.name} ·{' '}
+          <Link href={provinceGuideHref(result.province)} className="underline underline-offset-2 hover:opacity-100">
+            See {result.taxpayer.provincial.name} tax brackets
+          </Link>
         </p>
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           <Stat label="Tax already deducted" value={money(h.taxesWithheldTotal)} />
@@ -637,6 +643,16 @@ export default function HomePage() {
 
   return (
     <main className="grid gap-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight text-slate-900">Estimate your tax refund</h1>
+        <p className="mt-2 text-slate-600">
+          For 2025 or 2026, in any province or territory. Takes a few minutes; nothing you enter leaves your browser.{' '}
+          <Link href="/guides" className="font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800">
+            Browse tax guides
+          </Link>
+        </p>
+      </div>
+
       <Card step={1} title="Your household" subtitle="Where you lived on December 31 and who you file with">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Province or territory">
@@ -731,9 +747,11 @@ export default function HomePage() {
         {errorBox}
       </div>
 
-      <div ref={resultsRef} className="scroll-mt-6">
+      <div ref={resultsRef} className="scroll-mt-20">
         {result && <Results result={result} split={split} splitStatus={splitStatus} />}
       </div>
+
+      <GuideLinks />
     </main>
   );
 }

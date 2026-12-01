@@ -1,7 +1,10 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { SITE_NAME, SITE_URL } from '@/lib/site';
+import { SiteHeader } from '@/components/SiteHeader';
+import { GUIDES, provinceGuideHref } from '@/lib/guides';
+import { SITE_URL } from '@/lib/site';
+import { PROVINCES } from '@/lib/tax/config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -10,42 +13,53 @@ export const metadata: Metadata = {
     'Free, private tax refund estimator for 2025 and 2026, for every province and territory. Optimizes credits between spouses. Not filing software.',
 };
 
-const NAV = [
-  ['/guides', 'Tax guides'],
+const SITE_LINKS = [
+  ['/', 'Calculator'],
+  ['/guides', 'All tax guides'],
   ['/about', 'About'],
   ['/privacy', 'Privacy'],
   ['/disclaimer', 'Disclaimer'],
   ['/contact', 'Contact'],
 ] as const;
 
+function FooterColumn({ title, links }: { title: string; links: { href: string; label: string }[] }) {
+  return (
+    <div>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
+      <ul className="mt-2 space-y-1.5">
+        {links.map((l) => (
+          <li key={l.href}>
+            <Link href={l.href} className="text-sm text-slate-600 hover:text-emerald-800">
+              {l.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
-          <header className="mb-8">
-            <Link href="/" className="text-3xl font-bold tracking-tight text-slate-900 hover:text-emerald-800">
-              {SITE_NAME}
-            </Link>
-            <p className="mt-2 text-slate-600">
-              See your 2025 or 2026 refund in a few minutes, for any province or territory.
-            </p>
-          </header>
+        <SiteHeader />
+        <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
           {children}
-          <footer className="mt-12 border-t border-slate-200 pt-6 text-xs text-slate-500">
-            <nav className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              <Link href="/" className="text-slate-600 hover:text-emerald-800">
-                Calculator
-              </Link>
-              {NAV.map(([href, label]) => (
-                <Link key={href} href={href} className="text-slate-600 hover:text-emerald-800">
-                  {label}
-                </Link>
-              ))}
-            </nav>
-            This is an estimate for planning, not filing software or tax advice. Results can differ from CRA or Revenu
-            Québec because of missing slips, special rules and rounding. 2026 figures are preliminary and will be
-            updated when CRA publishes them.
+          <footer className="mt-12 border-t border-slate-200 pt-8">
+            <div className="grid gap-8 sm:grid-cols-3">
+              <FooterColumn title="Guides" links={GUIDES.map((g) => ({ href: g.href, label: g.title }))} />
+              <FooterColumn
+                title="Tax brackets by province"
+                links={PROVINCES.map((p) => ({ href: provinceGuideHref(p.code), label: p.name }))}
+              />
+              <FooterColumn title="Site" links={SITE_LINKS.map(([href, label]) => ({ href, label }))} />
+            </div>
+            <p className="mt-8 text-xs text-slate-500">
+              This is an estimate for planning, not filing software or tax advice. Results can differ from CRA or
+              Revenu Québec because of missing slips, special rules and rounding. 2026 figures are preliminary and will
+              be updated when CRA publishes them.
+            </p>
           </footer>
         </div>
       </body>
