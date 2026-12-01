@@ -2,85 +2,152 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { CalculateRequest, CalculateResponse, ContributionSplit, MaritalStatus } from '@/lib/api/types';
+import type {
+  AppliedItem,
+  CalculateRequest,
+  CalculateResponse,
+  ContributionSplit,
+  MaritalStatus,
+  ReturnResult,
+} from '@/lib/api/types';
 import { calculate } from '@/lib/api/calculate';
 import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
 
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
 function toNumber(v: string): number {
-  if (v.trim() === '') return 0;
-  const n = Number(v);
+  const cleaned = v.replace(/[$,\s]/g, '');
+  if (cleaned === '') return 0;
+  const n = Number(cleaned);
   return Number.isFinite(n) ? n : 0;
 }
 
-function labelPerson(person: 'taxpayer' | 'spouse' | null | undefined): string {
-  if (person === 'taxpayer') return 'Taxpayer';
-  if (person === 'spouse') return 'Spouse';
-  return 'None';
+const money = (n: number) =>
+  `$${Math.round(n).toLocaleString('en-CA')}`;
+
+function who(person: 'taxpayer' | 'spouse' | null | undefined): string {
+  return person === 'spouse' ? 'your spouse' : 'you';
 }
 
-const money = (n: number) => `$${n.toLocaleString('en-CA', { maximumFractionDigits: 0 })}`;
+// ---------------------------------------------------------------------------------------------
+// Form building blocks
+// ---------------------------------------------------------------------------------------------
 
-const SPLIT_ROWS = [
-  ['Taxpayer RRSP', 'taxpayerRrsp'],
-  ['Spouse RRSP', 'spouseRrsp'],
-  ['Taxpayer FHSA', 'taxpayerFhsa'],
-  ['Spouse FHSA', 'spouseFhsa'],
-] as const;
+const inputClass =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20';
 
-function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'error'; split: ContributionSplit | null }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl bg-gray-50 p-4">
-      <div className="text-sm text-gray-600">RRSP and FHSA split between spouses</div>
-      {status === 'running' && <div className="mt-1 text-sm">Finding the best split…</div>}
-      {status === 'error' && <div className="mt-1 text-sm text-red-700">Could not work out the best split.</div>}
-      {status === 'done' && split && split.householdGain === 0 && (
-        <div className="mt-1 text-sm">Your current split is already the best one.</div>
-      )}
-      {status === 'done' && split && split.householdGain > 0 && (
-        <>
-          <div className="mt-1 text-lg font-semibold">Save {money(split.householdGain)} by changing who deducts</div>
-          <table className="mt-2 w-full text-sm">
-            <thead>
-              <tr className="text-left text-gray-600">
-                <th className="py-1 font-normal"></th>
-                <th className="py-1 font-normal">Now</th>
-                <th className="py-1 font-normal">Best</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SPLIT_ROWS.map(([label, key]) => (
-                <tr key={key} className="border-t">
-                  <td className="py-1">{label}</td>
-                  <td className="py-1">{money(split.current[key])}</td>
-                  <td className="py-1 font-semibold">{money(split.best[key])}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-2 text-xs text-gray-600">
-            A spousal RRSP lets the higher earner contribute to the other spouse&apos;s plan and still claim the deduction.
-          </div>
-        </>
-      )}
-      {status === 'done' && split && split.notes.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-xs text-gray-600">
-          {split.notes.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
-      )}
+    <label className="block">
+      <span className="block text-sm font-medium text-slate-800">{label}</span>
+      {hint && <span className="mt-0.5 block text-xs text-slate-500">{hint}</span>}
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+
+function MoneyInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+      <input
+        className={`${inputClass} pl-7`}
+        inputMode="decimal"
+        type="text"
+        placeholder="0"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function CountInput({ value, onChange, placeholder = '0' }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
-    <label className="block">
-      <div className="mb-1 text-sm font-medium">{label}</div>
-      {children}
+    <input
+      className={inputClass}
+      inputMode="numeric"
+      type="text"
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+function Toggle({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300">
+      <input
+        type="checkbox"
+        className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-emerald-700"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="block text-sm font-medium text-slate-800">{label}</span>
+        {hint && <span className="block text-xs text-slate-500">{hint}</span>}
+      </span>
     </label>
   );
 }
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="border-t border-slate-100 pt-5 first:border-t-0 first:pt-0">
+      <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</legend>
+      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+    </fieldset>
+  );
+}
+
+function Card({ step, title, subtitle, children }: { step?: number; title: string; subtitle?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="mb-5 flex items-start gap-3">
+        {step !== undefined && (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-semibold text-white">
+            {step}
+          </span>
+        )}
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+          {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
+        </div>
+      </div>
+      <div className="grid gap-5">{children}</div>
+    </section>
+  );
+}
+
+function SubmitButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      className="w-full rounded-xl bg-emerald-700 px-6 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-700/30 disabled:opacity-60 sm:w-auto"
+    >
+      {loading ? 'Calculating…' : 'Calculate my refund'}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Form state
+// ---------------------------------------------------------------------------------------------
 
 type PersonForm = {
   age: string;
@@ -88,6 +155,7 @@ type PersonForm = {
   otherIncome: string;
   capitalGains: string;
   eligibleDividends: string;
+  taxesWithheld: string;
 
   rrspContributions: string;
   rrspDeductionLimit: string;
@@ -100,12 +168,9 @@ type PersonForm = {
   numChildren7to16: string;
   numChildrenDTCEligible: string;
 
-  hasDisabilityDTC: boolean;
   donations: string;
   tuitionFees: string;
-
-  taxesWithheld: string;
-
+  hasDisabilityDTC: boolean;
   cwbEligible: boolean;
   cwbDisabilityEligible: boolean;
   includeBenefitsEstimates: boolean;
@@ -115,64 +180,34 @@ type HouseholdForm = {
   province: ProvinceCode;
   year: number;
   maritalStatus: MaritalStatus;
-  hasSpouse: boolean;
-  claimant: 'taxpayer' | 'spouse';
-  tuitionTransferAmount: string;
   rentPaid: string;
   propertyTaxPaid: string;
   northernOntario: boolean;
 };
 
-const defaultPerson = (): PersonForm => ({
-  age: '35',
-  employmentIncome: '80000',
-  otherIncome: '1150',
-  capitalGains: '0',
-  eligibleDividends: '0',
-
-  rrspContributions: '5000',
-  rrspDeductionLimit: '0',
-  fhsaContributions: '2000',
-  rppContributions: '0',
-  unionDues: '0',
-
-  childCareExpenses: '0',
-  numChildrenUnder7: '0',
-  numChildren7to16: '0',
-  numChildrenDTCEligible: '0',
-
+const emptyPerson = (): PersonForm => ({
+  age: '',
+  employmentIncome: '',
+  otherIncome: '',
+  capitalGains: '',
+  eligibleDividends: '',
+  taxesWithheld: '',
+  rrspContributions: '',
+  rrspDeductionLimit: '',
+  fhsaContributions: '',
+  rppContributions: '',
+  unionDues: '',
+  childCareExpenses: '',
+  numChildrenUnder7: '',
+  numChildren7to16: '',
+  numChildrenDTCEligible: '',
+  donations: '',
+  tuitionFees: '',
   hasDisabilityDTC: false,
-  donations: '500',
-  tuitionFees: '0',
-
-  taxesWithheld: '13000',
-
   cwbEligible: true,
   cwbDisabilityEligible: false,
   includeBenefitsEstimates: true,
 });
-
-const defaultSpouse = (): PersonForm => {
-  const s = defaultPerson();
-  s.age = '30';
-  s.employmentIncome = '1700';
-  s.otherIncome = '0';
-  s.capitalGains = '0';
-  s.eligibleDividends = '0';
-  s.rrspContributions = '0';
-  s.rrspDeductionLimit = '0';
-  s.fhsaContributions = '0';
-  s.rppContributions = '0';
-  s.unionDues = '0';
-  s.childCareExpenses = '0';
-  s.numChildrenUnder7 = '0';
-  s.numChildren7to16 = '0';
-  s.numChildrenDTCEligible = '0';
-  s.donations = '0';
-  s.tuitionFees = '24000';
-  s.taxesWithheld = '0';
-  return s;
-};
 
 function personToInput(p: PersonForm, province: ProvinceCode) {
   return {
@@ -209,195 +244,312 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
   };
 }
 
-function PersonSection({
-  title,
+function PersonFields({
   person,
   setPerson,
+  isSpouse,
 }: {
-  title: string;
   person: PersonForm;
   setPerson: React.Dispatch<React.SetStateAction<PersonForm>>;
+  isSpouse: boolean;
 }) {
-  const setText =
-    (key: keyof PersonForm) =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-      const value = e.target.value;
-      setPerson((s) => ({ ...s, [key]: value } as PersonForm));
-    };
-
-  const setBool =
-    (key: keyof PersonForm) =>
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const checked = e.target.checked;
-      setPerson((s) => ({ ...s, [key]: checked } as PersonForm));
-    };
+  const text = (key: keyof PersonForm) => (v: string) => setPerson((s) => ({ ...s, [key]: v }));
+  const bool = (key: keyof PersonForm) => (v: boolean) => setPerson((s) => ({ ...s, [key]: v }));
+  const your = isSpouse ? 'Their' : 'Your';
 
   return (
-    <section className="rounded-2xl bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold">{title}</h2>
-
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <Field label="Age">
-          <input className="w-full rounded-lg border p-2" inputMode="numeric" type="text" value={person.age} onChange={setText('age')} />
+    <>
+      <Group title="Income">
+        <Field label="Age on December 31">
+          <CountInput value={person.age} onChange={text('age')} placeholder="e.g. 35" />
         </Field>
-
-        <Field label="Employment income (CPP/EI are estimated from this)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.employmentIncome} onChange={setText('employmentIncome')} />
+        <Field label="Employment income" hint="T4 box 14. CPP and EI are worked out from this.">
+          <MoneyInput value={person.employmentIncome} onChange={text('employmentIncome')} />
         </Field>
-
-        <Field label="Other income (interest, etc.)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.otherIncome} onChange={setText('otherIncome')} />
+        <Field label="Income tax already deducted" hint="T4 box 22 (not CPP or EI)">
+          <MoneyInput value={person.taxesWithheld} onChange={text('taxesWithheld')} />
         </Field>
-
-        <Field label="Capital gains">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.capitalGains} onChange={setText('capitalGains')} />
+        <Field label="Other income" hint="Interest, EI benefits, other taxable income">
+          <MoneyInput value={person.otherIncome} onChange={text('otherIncome')} />
         </Field>
-
-        <Field label="Eligible dividends (actual amount, before gross-up)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.eligibleDividends} onChange={setText('eligibleDividends')} />
+        <Field label="Capital gains" hint="Total gains before the inclusion rate">
+          <MoneyInput value={person.capitalGains} onChange={text('capitalGains')} />
         </Field>
+        <Field label="Eligible dividends" hint="Actual amount received, before gross-up">
+          <MoneyInput value={person.eligibleDividends} onChange={text('eligibleDividends')} />
+        </Field>
+      </Group>
 
-        <div className="md:col-span-2">
-          <h3 className="mt-2 text-md font-semibold">Deductions</h3>
-        </div>
-
+      <Group title="Savings and deductions">
         <Field label="RRSP contributions">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.rrspContributions} onChange={setText('rrspContributions')} />
+          <MoneyInput value={person.rrspContributions} onChange={text('rrspContributions')} />
         </Field>
-
-        <Field label="RRSP deduction limit (optional; caps deduction)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.rrspDeductionLimit} onChange={setText('rrspDeductionLimit')} />
+        <Field label="RRSP deduction limit" hint={`${your} limit from the latest CRA notice of assessment (optional)`}>
+          <MoneyInput value={person.rrspDeductionLimit} onChange={text('rrspDeductionLimit')} />
         </Field>
-
-        <Field label="FHSA contributions">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.fhsaContributions} onChange={setText('fhsaContributions')} />
+        <Field label="FHSA contributions" hint="First Home Savings Account">
+          <MoneyInput value={person.fhsaContributions} onChange={text('fhsaContributions')} />
         </Field>
-
-        <Field label="RPP contributions">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.rppContributions} onChange={setText('rppContributions')} />
+        <Field label="Pension plan (RPP) contributions" hint="T4 box 20">
+          <MoneyInput value={person.rppContributions} onChange={text('rppContributions')} />
         </Field>
-
-        <Field label="Union / professional dues">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.unionDues} onChange={setText('unionDues')} />
+        <Field label="Union or professional dues" hint="T4 box 44">
+          <MoneyInput value={person.unionDues} onChange={text('unionDues')} />
         </Field>
+      </Group>
 
-        <Field label="Child care expenses (line 21400)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.childCareExpenses} onChange={setText('childCareExpenses')} />
+      <Group title="Children">
+        <Field label="Children under 7">
+          <CountInput value={person.numChildrenUnder7} onChange={text('numChildrenUnder7')} />
         </Field>
-
-        <Field label="# children under 7">
-          <input className="w-full rounded-lg border p-2" inputMode="numeric" type="text" value={person.numChildrenUnder7} onChange={setText('numChildrenUnder7')} />
+        <Field label="Children aged 7 to 16">
+          <CountInput value={person.numChildren7to16} onChange={text('numChildren7to16')} />
         </Field>
-
-        <Field label="# children age 7–16">
-          <input className="w-full rounded-lg border p-2" inputMode="numeric" type="text" value={person.numChildren7to16} onChange={setText('numChildren7to16')} />
+        <Field label="Children with the disability tax credit">
+          <CountInput value={person.numChildrenDTCEligible} onChange={text('numChildrenDTCEligible')} />
         </Field>
-
-        <Field label="# children eligible for DTC (any age)">
-          <input className="w-full rounded-lg border p-2" inputMode="numeric" type="text" value={person.numChildrenDTCEligible} onChange={setText('numChildrenDTCEligible')} />
+        <Field label="Child care expenses" hint="Daycare, camps, babysitting">
+          <MoneyInput value={person.childCareExpenses} onChange={text('childCareExpenses')} />
         </Field>
+      </Group>
 
-        <div className="md:col-span-2">
-          <h3 className="mt-2 text-md font-semibold">Credits & benefits</h3>
-        </div>
-
-        <Field label="Disability Tax Credit (DTC) approved?">
-          <input type="checkbox" className="h-5 w-5" checked={person.hasDisabilityDTC} onChange={setBool('hasDisabilityDTC')} />
-        </Field>
-
+      <Group title="Credits">
         <Field label="Charitable donations">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.donations} onChange={setText('donations')} />
+          <MoneyInput value={person.donations} onChange={text('donations')} />
         </Field>
-
-        <Field label="Tuition fees (eligible amount)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.tuitionFees} onChange={setText('tuitionFees')} />
+        <Field label="Tuition fees" hint="Eligible amount from T2202">
+          <MoneyInput value={person.tuitionFees} onChange={text('tuitionFees')} />
         </Field>
-
-        <Field label="Canada Workers Benefit eligible?">
-          <input type="checkbox" className="h-5 w-5" checked={person.cwbEligible} onChange={setBool('cwbEligible')} />
-        </Field>
-
-        <Field label="CWB disability supplement eligible?">
-          <input type="checkbox" className="h-5 w-5" checked={person.cwbDisabilityEligible} onChange={setBool('cwbDisabilityEligible')} />
-        </Field>
-
-        <Field label="Estimate benefits (CGEB/GST credit, CCB, provincial benefits)?">
-          <input type="checkbox" className="h-5 w-5" checked={person.includeBenefitsEstimates} onChange={setBool('includeBenefitsEstimates')} />
-        </Field>
-
-        <Field label="Income tax deducted (T4 box 22 etc. — not CPP/EI)">
-          <input className="w-full rounded-lg border p-2" inputMode="decimal" type="text" value={person.taxesWithheld} onChange={setText('taxesWithheld')} />
-        </Field>
-      </div>
-    </section>
+        <Toggle
+          label="Approved for the disability tax credit"
+          checked={person.hasDisabilityDTC}
+          onChange={bool('hasDisabilityDTC')}
+        />
+        <Toggle
+          label="Can get the Canada Workers Benefit"
+          hint="19 or older and not a full-time student for more than 13 weeks"
+          checked={person.cwbEligible}
+          onChange={bool('cwbEligible')}
+        />
+        {person.cwbEligible && (
+          <Toggle
+            label="Can get the CWB disability supplement"
+            checked={person.cwbDisabilityEligible}
+            onChange={bool('cwbDisabilityEligible')}
+          />
+        )}
+        <Toggle
+          label="Include benefits paid during the year"
+          hint="GST/HST credit, Canada child benefit, provincial benefits"
+          checked={person.includeBenefitsEstimates}
+          onChange={bool('includeBenefitsEstimates')}
+        />
+      </Group>
+    </>
   );
 }
 
-function Breakdown({
-  title,
-  data,
-}: {
-  title: string;
-  data: {
-    taxableIncome: number;
-    taxBeforeCredits: number;
-    nonRefundableCreditsTotal: number;
-    creditsApplied: { name: string; amount: number; lineForm?: string; jurisdiction: string }[];
-    taxAfterCredits: number;
-    surtax?: number;
-    taxReduction?: number;
-    lift?: number;
-    healthPremium?: number;
-    quebecAbatement?: number;
-    notes?: string[];
-  };
-}) {
+// ---------------------------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------------------------
+
+/** Only items that actually reduce tax, cut income, or pay money. */
+function applicable(items: AppliedItem[]): AppliedItem[] {
+  return items.filter((i) => i.amount >= 0.5);
+}
+
+function ItemList({ title, caption, items }: { title: string; caption: string; items: AppliedItem[] }) {
+  if (items.length === 0) return null;
+  const total = items.reduce((s, i) => s + i.amount, 0);
   return (
-    <div className="rounded-2xl border p-4">
-      <h3 className="text-md font-semibold">{title}</h3>
-      <div className="mt-2 text-sm">
-        <div>Taxable income: <span className="font-medium">${data.taxableIncome.toFixed(2)}</span></div>
-        <div>Tax before credits: <span className="font-medium">${data.taxBeforeCredits.toFixed(2)}</span></div>
-        <div>Non-refundable credits applied: <span className="font-medium">${data.nonRefundableCreditsTotal.toFixed(2)}</span></div>
-        {!!data.quebecAbatement && (
-          <div>Quebec abatement (16.5%): <span className="font-medium">−${data.quebecAbatement.toFixed(2)}</span></div>
-        )}
-        {!!data.surtax && (
-          <div>Surtax: <span className="font-medium">${data.surtax.toFixed(2)}</span></div>
-        )}
-        {!!data.lift && (
-          <div>Ontario LIFT credit: <span className="font-medium">−${data.lift.toFixed(2)}</span></div>
-        )}
-        {!!data.taxReduction && (
-          <div>Low-income tax reduction: <span className="font-medium">−${data.taxReduction.toFixed(2)}</span></div>
-        )}
-        {!!data.healthPremium && (
-          <div>Health premium: <span className="font-medium">${data.healthPremium.toFixed(2)}</span></div>
-        )}
-        <div>Tax payable: <span className="font-medium">${data.taxAfterCredits.toFixed(2)}</span></div>
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <h4 className="text-sm font-semibold text-slate-800">{title}</h4>
+        <span className="text-sm font-semibold text-slate-800">{money(total)}</span>
       </div>
-      <div className="mt-3">
-        <div className="text-sm font-semibold">Credits detail</div>
-        <ul className="mt-1 list-disc pl-5 text-sm">
-          {data.creditsApplied.map((c, idx) => (
-            <li key={idx}>{c.name}: ${c.amount.toFixed(2)} {c.lineForm ? `(${c.lineForm})` : ''}</li>
+      <p className="text-xs text-slate-500">{caption}</p>
+      <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {items.map((i, idx) => (
+          <li key={`${i.name}-${idx}`} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+            <span className="text-slate-700">
+              {i.name}
+              {i.jurisdiction !== 'Federal' && <span className="ml-1 text-xs text-slate-400">· {i.jurisdiction}</span>}
+            </span>
+            <span className="shrink-0 font-medium tabular-nums text-slate-900">{money(i.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PersonResult({ title, r }: { title: string; r: ReturnResult }) {
+  const deductions = applicable(r.deductionsApplied);
+  const credits = applicable([...r.federal.creditsApplied, ...r.provincial.creditsApplied]);
+  const extras: AppliedItem[] = [];
+  if (r.provincial.lift) extras.push({ name: 'Ontario LIFT credit', amount: r.provincial.lift, jurisdiction: r.provincial.name });
+  if (r.provincial.taxReduction) {
+    extras.push({ name: 'Low-income tax reduction', amount: r.provincial.taxReduction, jurisdiction: r.provincial.name });
+  }
+  const refundable = applicable(r.refundableCreditsAndBenefitsApplied);
+  const benefits = applicable(r.benefitsPaidSeparately);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+        <span className={`text-sm font-semibold ${r.refundOrOwing >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+          {r.refundOrOwing >= 0 ? `Refund ${money(r.refundOrOwing)}` : `Owes ${money(-r.refundOrOwing)}`}
+        </span>
+      </div>
+      <div className="mt-4 grid gap-5">
+        <ItemList title="Deductions" caption="Lower taxable income" items={deductions} />
+        <ItemList title="Tax credits" caption="Lower tax owed" items={[...credits, ...applicable(extras)]} />
+        <ItemList title="Refundable credits" caption="Paid even if no tax is owed" items={refundable} />
+        <ItemList title="Benefits paid separately" caption="Paid by CRA from July, not part of the refund" items={benefits} />
+      </div>
+    </div>
+  );
+}
+
+function transferLines(t: NonNullable<CalculateResponse['transferSummary']>): string[] {
+  const lines: string[] = [];
+  if (t.tuitionNetTo && t.tuitionNetAmount > 0) {
+    const from = t.tuitionNetTo === 'taxpayer' ? 'your spouse' : 'you';
+    lines.push(`${money(t.tuitionNetAmount)} of tuition moves from ${from} to ${who(t.tuitionNetTo)}.`);
+  }
+  if (t.personalAmountClaimant) lines.push(`The spouse amount is claimed by ${who(t.personalAmountClaimant)}.`);
+  if (t.donationsClaimant) lines.push(`Donations are claimed by ${who(t.donationsClaimant)}.`);
+  if (t.childCareClaimant) lines.push(`Child care is claimed by ${who(t.childCareClaimant)}.`);
+  if (t.disabilityTransferFrom) {
+    const to = t.disabilityTransferFrom === 'taxpayer' ? 'spouse' : 'taxpayer';
+    lines.push(`The disability amount moves from ${who(t.disabilityTransferFrom)} to ${who(to)}.`);
+  }
+  if (t.cwbClaimant) lines.push(`The Canada Workers Benefit is claimed by ${who(t.cwbClaimant)}.`);
+  return lines;
+}
+
+const SPLIT_ROWS = [
+  ['Your RRSP', 'taxpayerRrsp'],
+  ["Spouse's RRSP", 'spouseRrsp'],
+  ['Your FHSA', 'taxpayerFhsa'],
+  ["Spouse's FHSA", 'spouseFhsa'],
+] as const;
+
+function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'error'; split: ContributionSplit | null }) {
+  if (status === 'idle' || status === 'error') return null;
+  if (status === 'running') {
+    return <p className="text-sm text-slate-500">Checking whether a different RRSP/FHSA split saves more…</p>;
+  }
+  if (!split || split.householdGain <= 0) return null;
+  const rows = SPLIT_ROWS.filter(([, k]) => split.current[k] > 0 || split.best[k] > 0);
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+      <h3 className="text-base font-semibold text-emerald-900">
+        Tip: save {money(split.householdGain)} more by changing who deducts RRSP/FHSA
+      </h3>
+      <table className="mt-3 w-full text-sm">
+        <thead>
+          <tr className="text-left text-emerald-800">
+            <th className="py-1 font-medium"></th>
+            <th className="py-1 text-right font-medium">Now</th>
+            <th className="py-1 text-right font-medium">Better</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, key]) => (
+            <tr key={key} className="border-t border-emerald-200">
+              <td className="py-1.5 text-emerald-900">{label}</td>
+              <td className="py-1.5 text-right tabular-nums">{money(split.current[key])}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums">{money(split.best[key])}</td>
+            </tr>
           ))}
-          {data.creditsApplied.length === 0 && <li className="list-none text-gray-600">(none)</li>}
-        </ul>
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-emerald-800">
+        A spousal RRSP lets the higher earner contribute to the other spouse&apos;s plan and still claim the deduction.
+      </p>
+    </div>
+  );
+}
+
+function Results({
+  result,
+  split,
+  splitStatus,
+}: {
+  result: CalculateResponse;
+  split: ContributionSplit | null;
+  splitStatus: 'idle' | 'running' | 'done' | 'error';
+}) {
+  const h = result.household;
+  const refund = h.refundOrOwing >= 0;
+  const transfers = result.transferSummary ? transferLines(result.transferSummary) : [];
+  const notes = result.taxpayer.provincial.notes;
+
+  return (
+    <section className="grid gap-5">
+      <div
+        className={`rounded-2xl p-6 text-white shadow-sm ${refund ? 'bg-emerald-700' : 'bg-rose-700'}`}
+      >
+        <p className="text-sm font-medium opacity-90">
+          {result.spouse ? 'Your household' : 'You'} {refund ? 'should get back' : 'should owe'} about
+        </p>
+        <p className="mt-1 text-4xl font-bold tabular-nums">{money(Math.abs(h.refundOrOwing))}</p>
+        <p className="mt-2 text-sm opacity-90">
+          {result.year} tax year · {result.taxpayer.provincial.name}
+        </p>
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <Stat label="Tax already deducted" value={money(h.taxesWithheldTotal)} />
+          <Stat label="Total tax" value={money(h.taxPayableTotal)} />
+          <Stat label="Benefits paid separately" value={money(h.benefitsPaidSeparatelyTotal)} />
+        </div>
       </div>
-      {data.notes && data.notes.length > 0 && (
-        <div className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-          <div className="font-semibold">Limitations / estimates</div>
-          <ul className="list-disc pl-4">
-            {data.notes.map((n, i) => (
-              <li key={i}>{n}</li>
+
+      <SplitCard status={splitStatus} split={split} />
+
+      {transfers.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="text-base font-semibold text-slate-900">How we split claims between you</h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+            {transfers.map((l) => (
+              <li key={l}>{l}</li>
             ))}
           </ul>
         </div>
       )}
+
+      <div className={`grid gap-5 ${result.spouse ? 'lg:grid-cols-2' : ''}`}>
+        <PersonResult title={result.spouse ? 'You' : 'Your return'} r={result.taxpayer} />
+        {result.spouse && <PersonResult title="Your spouse" r={result.spouse} />}
+      </div>
+
+      {notes.length > 0 && (
+        <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-sm">
+          <summary className="cursor-pointer font-medium text-slate-800">What this estimate leaves out</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-white/10 px-4 py-3">
+      <div className="text-xs opacity-80">{label}</div>
+      <div className="text-lg font-semibold tabular-nums">{value}</div>
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------------------------
 
 export default function HomePage() {
   const [loading, setLoading] = useState(false);
@@ -407,6 +559,7 @@ export default function HomePage() {
   const [splitStatus, setSplitStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const splitWorker = useRef<Worker | null>(null);
   const splitRequestId = useRef(0);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const worker = new Worker(new URL('../lib/workers/contributionSplit.worker.ts', import.meta.url));
@@ -422,17 +575,14 @@ export default function HomePage() {
   const [household, setHousehold] = useState<HouseholdForm>({
     province: 'ON',
     year: DEFAULT_YEAR,
-    maritalStatus: 'married',
-    hasSpouse: true,
-    claimant: 'taxpayer',
-    tuitionTransferAmount: '0',
+    maritalStatus: 'single',
     rentPaid: '',
     propertyTaxPaid: '',
     northernOntario: false,
   });
-
-  const [taxpayer, setTaxpayer] = useState<PersonForm>(() => defaultPerson());
-  const [spouse, setSpouse] = useState<PersonForm>(() => defaultSpouse());
+  const [taxpayer, setTaxpayer] = useState<PersonForm>(() => emptyPerson());
+  const [spouse, setSpouse] = useState<PersonForm>(() => emptyPerson());
+  const hasSpouse = household.maritalStatus !== 'single';
 
   const request: CalculateRequest = useMemo(() => {
     const base: CalculateRequest = {
@@ -440,26 +590,24 @@ export default function HomePage() {
       province: household.province,
       household: {
         maritalStatus: household.maritalStatus,
-        claimant: household.claimant,
-        tuitionTransferAmount: toNumber(household.tuitionTransferAmount),
+        claimant: 'taxpayer',
         rentPaid: toNumber(household.rentPaid),
         propertyTaxPaid: toNumber(household.propertyTaxPaid),
         northernOntario: household.northernOntario,
       },
       taxpayer: personToInput(taxpayer, household.province),
     };
-
-    if (household.hasSpouse && household.maritalStatus !== 'single') {
-      base.spouse = personToInput(spouse, household.province);
-    }
-
+    if (hasSpouse) base.spouse = personToInput(spouse, household.province);
     return base;
-  }, [household, taxpayer, spouse]);
+  }, [household, taxpayer, spouse, hasSpouse]);
 
-  async function submit() {
-    setLoading(true);
+  function submit() {
     setError(null);
-    setResult(null);
+    if (toNumber(taxpayer.age) <= 0 || (hasSpouse && toNumber(spouse.age) <= 0)) {
+      setError(hasSpouse ? 'Enter both ages to calculate.' : 'Enter your age to calculate.');
+      return;
+    }
+    setLoading(true);
     setSplit(null);
     setSplitStatus('idle');
     try {
@@ -470,24 +618,29 @@ export default function HomePage() {
         setSplitStatus('running');
         splitWorker.current.postMessage({ id: splitRequestId.current, request });
       }
+      requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (e: any) {
-      setError(e?.message ?? 'Unknown error');
+      setResult(null);
+      setError(e?.message ?? 'Something went wrong.');
     } finally {
       setLoading(false);
     }
   }
 
+  const setH = <K extends keyof HouseholdForm>(key: K, v: HouseholdForm[K]) => setHousehold((s) => ({ ...s, [key]: v }));
+
+  const errorBox = error && (
+    <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+      {error}
+    </div>
+  );
+
   return (
     <main className="grid gap-6">
-      <section className="rounded-2xl bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold">Household</h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <Field label="Province or territory (residence on December 31)">
-            <select
-              className="w-full rounded-lg border p-2"
-              value={household.province}
-              onChange={(e) => setHousehold((s) => ({ ...s, province: e.target.value as ProvinceCode }))}
-            >
+      <Card step={1} title="Your household" subtitle="Where you lived on December 31 and who you file with">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Province or territory">
+            <select className={inputClass} value={household.province} onChange={(e) => setH('province', e.target.value as ProvinceCode)}>
               {PROVINCES.map((p) => (
                 <option key={p.code} value={p.code}>
                   {p.name}
@@ -495,314 +648,92 @@ export default function HomePage() {
               ))}
             </select>
           </Field>
-
           <Field label="Tax year">
-            <select
-              className="w-full rounded-lg border p-2"
-              value={household.year}
-              onChange={(e) => setHousehold((s) => ({ ...s, year: Number(e.target.value) }))}
-            >
+            <select className={inputClass} value={household.year} onChange={(e) => setH('year', Number(e.target.value))}>
               {SUPPORTED_YEARS.map((y) => (
                 <option key={y} value={y}>
                   {y}
-                  {y === 2026 ? ' (preliminary — file in 2027)' : ''}
+                  {y === 2026 ? ' (preliminary, filed in 2027)' : ''}
                 </option>
               ))}
             </select>
           </Field>
+        </div>
 
-          <Field label="Marital status">
-            <select
-              className="w-full rounded-lg border p-2"
-              value={household.maritalStatus}
-              onChange={(e) => {
-                const ms = e.target.value as MaritalStatus;
-                setHousehold((s) => ({
-                  ...s,
-                  maritalStatus: ms,
-                  hasSpouse: ms === 'single' ? false : s.hasSpouse,
-                }));
-              }}
-            >
-              <option value="single">Single</option>
-              <option value="married">Married</option>
-              <option value="commonlaw">Common-law</option>
-            </select>
-          </Field>
-
-          <Field label="Include spouse return?">
-            <input
-              type="checkbox"
-              className="h-5 w-5"
-              checked={household.hasSpouse}
-              disabled={household.maritalStatus === 'single'}
-              onChange={(e) => setHousehold((s) => ({ ...s, hasSpouse: e.target.checked }))}
-            />
-          </Field>
-
-          <Field label="Rent paid for your home this year (household total)">
-            <input
-              className="w-full rounded-lg border p-2"
-              inputMode="decimal"
-              type="text"
-              placeholder="0"
-              value={household.rentPaid}
-              onChange={(e) => setHousehold((s) => ({ ...s, rentPaid: e.target.value }))}
-            />
-          </Field>
-
-          <Field label="Property tax paid for your home this year">
-            <input
-              className="w-full rounded-lg border p-2"
-              inputMode="decimal"
-              type="text"
-              placeholder="0"
-              value={household.propertyTaxPaid}
-              onChange={(e) => setHousehold((s) => ({ ...s, propertyTaxPaid: e.target.value }))}
-            />
-          </Field>
-
-          {household.province === 'ON' && (
-            <Field label="Lived in Northern Ontario on December 31?">
-              <input
-                type="checkbox"
-                className="h-5 w-5"
-                checked={household.northernOntario}
-                onChange={(e) => setHousehold((s) => ({ ...s, northernOntario: e.target.checked }))}
-              />
-            </Field>
-          )}
-
-          <div className="md:col-span-2 text-sm text-gray-600">
-            Transfers are auto-optimized (donations, tuition, disability, child care, benefits, CWB).
+        <div>
+          <span className="block text-sm font-medium text-slate-800">Marital status</span>
+          <div className="mt-1.5 inline-flex rounded-lg border border-slate-300 bg-slate-50 p-1" role="radiogroup">
+            {(
+              [
+                ['single', 'Single'],
+                ['married', 'Married'],
+                ['commonlaw', 'Common-law'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={household.maritalStatus === value}
+                onClick={() => setH('maritalStatus', value)}
+                className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                  household.maritalStatus === value ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <button
-          className="mt-5 rounded-xl bg-black px-4 py-2 text-white disabled:opacity-50"
-          onClick={submit}
-          disabled={loading}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Rent paid this year" hint="For your main home, household total">
+            <MoneyInput value={household.rentPaid} onChange={(v) => setH('rentPaid', v)} />
+          </Field>
+          <Field label="Property tax paid this year" hint="If you own your home">
+            <MoneyInput value={household.propertyTaxPaid} onChange={(v) => setH('propertyTaxPaid', v)} />
+          </Field>
+          {household.province === 'ON' && (
+            <Toggle
+              label="Lived in Northern Ontario"
+              hint="For the Northern Ontario energy credit"
+              checked={household.northernOntario}
+              onChange={(v) => setH('northernOntario', v)}
+            />
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center">
+          <SubmitButton loading={loading} onClick={submit} />
+          <span className="text-xs text-slate-500">Everything stays in your browser. Nothing is sent or saved.</span>
+        </div>
+        {errorBox}
+      </Card>
+
+      <Card step={2} title={hasSpouse ? 'You' : 'Your income and claims'} subtitle="Leave anything that doesn't apply blank">
+        <PersonFields person={taxpayer} setPerson={setTaxpayer} isSpouse={false} />
+      </Card>
+
+      {hasSpouse && (
+        <Card
+          step={3}
+          title="Your spouse or partner"
+          subtitle="We split credits between you automatically to get the biggest combined refund"
         >
-          {loading ? 'Calculating…' : 'Estimate household'}
-        </button>
-
-        {error && <div className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</div>}
-      </section>
-
-      <PersonSection title="Taxpayer" person={taxpayer} setPerson={setTaxpayer} />
-
-      {household.hasSpouse && household.maritalStatus !== 'single' && (
-        <PersonSection title="Spouse / common-law partner" person={spouse} setPerson={setSpouse} />
+          <PersonFields person={spouse} setPerson={setSpouse} isSpouse />
+        </Card>
       )}
 
-      {result && (
-        <section className="rounded-2xl bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold">Household result</h2>
+      <div className="grid gap-3">
+        <div className="flex justify-center">
+          <SubmitButton loading={loading} onClick={submit} />
+        </div>
+        {errorBox}
+      </div>
 
-          <div className="mt-3 grid gap-4 md:grid-cols-3">
-            <div className="rounded-xl bg-gray-50 p-4">
-              <div className="text-sm text-gray-600">Household refund / amount owing</div>
-              <div className="mt-1 text-2xl font-semibold">
-                {result.household.refundOrOwing >= 0
-                  ? `Refund: $${result.household.refundOrOwing.toFixed(2)}`
-                  : `Owing: $${Math.abs(result.household.refundOrOwing).toFixed(2)}`}
-              </div>
-              <div className="mt-2 text-xs text-gray-600">
-                Total withheld: ${result.household.taxesWithheldTotal.toFixed(2)}
-              </div>
-              <div className="mt-1 text-xs text-gray-600">
-                Net = withheld + refundable credits on the return − tax payable. Positive = refund, negative = owing.
-              </div>
-              <div className="mt-1 text-xs text-gray-700">
-                {result.household.refundOrOwing >= 0 ? 'You will receive this refund.' : 'You owe this amount.'}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-gray-50 p-4">
-              <div className="text-sm text-gray-600">Household totals</div>
-              <div className="mt-1 text-sm">
-                Tax payable total: <span className="font-semibold">${result.household.taxPayableTotal.toFixed(2)}</span>
-              </div>
-              <div className="mt-1 text-sm">
-                Refundable credits on return (CWB, CARE, QC work premium):{' '}
-                <span className="font-semibold">${result.household.refundableCreditsAndBenefitsTotal.toFixed(2)}</span>
-              </div>
-              <div className="mt-1 text-sm">
-                Benefits paid separately (CGEB, CCB, provincial benefits):{' '}
-                <span className="font-semibold">${result.household.benefitsPaidSeparatelyTotal.toFixed(2)}</span>
-              </div>
-              <div className="mt-1 text-xs text-gray-600">
-                Benefits are paid by CRA over the following July–June and are not part of the refund.
-              </div>
-            </div>
-
-            {result.transferSummary && (
-              <div className="rounded-xl bg-gray-50 p-4">
-                <div className="text-sm text-gray-600">Transfers (auto)</div>
-                <div className="mt-1 text-sm">
-                  Tuition transfer amount (auto):{' '}
-                  <span className="font-semibold">${result.transferSummary.tuitionTransferAmount.toFixed(2)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  From spouse to taxpayer:{' '}
-                  <span className="font-semibold">${result.transferSummary.tuitionTransferFromSpouse.toFixed(2)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  From taxpayer to spouse:{' '}
-                  <span className="font-semibold">${result.transferSummary.tuitionTransferFromTaxpayer.toFixed(2)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Tuition credit transferred:{' '}
-                  <span className="font-semibold">
-                    ${result.transferSummary.tuitionFederalCreditTransferred.toFixed(2)} federal, $
-                    {result.transferSummary.tuitionProvincialCreditTransferred.toFixed(2)} provincial
-                  </span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Tuition net to: <span className="font-semibold">{labelPerson(result.transferSummary.tuitionNetTo)}</span>
-                  {result.transferSummary.tuitionNetAmount > 0 && (
-                    <>
-                      {' '}
-                      (<span className="font-semibold">${result.transferSummary.tuitionNetAmount.toFixed(2)}</span>)
-                    </>
-                  )}
-                </div>
-                <div className="mt-1 text-sm">
-                  Personal amount claimant:{' '}
-                  <span className="font-semibold">{labelPerson(result.transferSummary.personalAmountClaimant)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Personal amount credit transferred:{' '}
-                  <span className="font-semibold">
-                    ${result.transferSummary.personalAmountFederalCredit.toFixed(2)} federal, $
-                    {result.transferSummary.personalAmountProvincialCredit.toFixed(2)} provincial
-                  </span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Donations claimed by: <span className="font-semibold">{labelPerson(result.transferSummary.donationsClaimant)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Child care claimed by: <span className="font-semibold">{labelPerson(result.transferSummary.childCareClaimant)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Benefits claimant: <span className="font-semibold">{labelPerson(result.transferSummary.benefitClaimant)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  CWB claimant: <span className="font-semibold">{labelPerson(result.transferSummary.cwbClaimant)}</span>
-                </div>
-                <div className="mt-1 text-sm">
-                  Disability transfer base:{' '}
-                  <span className="font-semibold">
-                    ${result.transferSummary.disabilityTransferFederalBase.toFixed(2)} federal, $
-                    {result.transferSummary.disabilityTransferProvincialBase.toFixed(2)} provincial
-                  </span>
-                  {result.transferSummary.disabilityTransferFrom && (
-                    <>
-                      {' '}
-                      from{' '}
-                      <span className="font-semibold">{labelPerson(result.transferSummary.disabilityTransferFrom)}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {result.spouse && <SplitCard status={splitStatus} split={split} />}
-          </div>
-
-          <div className="mt-6 grid gap-6">
-            <div className="rounded-2xl border p-4">
-              <h3 className="text-md font-semibold">Taxpayer breakdown</h3>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <Breakdown title="Federal" data={result.taxpayer.federal} />
-                <Breakdown title={result.taxpayer.provincial.name} data={result.taxpayer.provincial} />
-              </div>
-            </div>
-
-            {result.spouse && (
-              <div className="rounded-2xl border p-4">
-                <h3 className="text-md font-semibold">Spouse breakdown</h3>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  <Breakdown title="Federal" data={result.spouse.federal} />
-                  <Breakdown title={result.spouse.provincial.name} data={result.spouse.provincial} />
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-2xl border p-4">
-              <h3 className="text-md font-semibold">Explain my result (taxpayer)</h3>
-              <p className="mt-1 text-sm text-gray-700">
-                Every row from the Excel sheet appears here for the taxpayer return.
-              </p>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left">
-                      <th className="py-2 pr-2">Applied</th>
-                      <th className="py-2 pr-2">Name</th>
-                      <th className="py-2 pr-2">Jurisdiction</th>
-                      <th className="py-2 pr-2">Mechanism</th>
-                      <th className="py-2 pr-2">Line/Form</th>
-                      <th className="py-2 pr-2">Amount</th>
-                      <th className="py-2 pr-2">Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.taxpayer.explanation.map((e) => (
-                      <tr key={e.id} className="border-b align-top">
-                        <td className="py-2 pr-2">{e.applied ? '✅' : '—'}</td>
-                        <td className="py-2 pr-2 font-medium">{e.name}</td>
-                        <td className="py-2 pr-2">{e.jurisdiction}</td>
-                        <td className="py-2 pr-2">{e.mechanism}</td>
-                        <td className="py-2 pr-2">{e.lineForm ?? ''}</td>
-                        <td className="py-2 pr-2">{e.amountApplied ? `$${e.amountApplied.toFixed(2)}` : ''}</td>
-                        <td className="py-2 pr-2 text-gray-700">{e.reason}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {result.spouse && (
-              <div className="rounded-2xl border p-4">
-                <h3 className="text-md font-semibold">Explain my result (spouse)</h3>
-                <p className="mt-1 text-sm text-gray-700">
-                  Every row from the Excel sheet appears here for the spouse return.
-                </p>
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b text-left">
-                        <th className="py-2 pr-2">Applied</th>
-                        <th className="py-2 pr-2">Name</th>
-                        <th className="py-2 pr-2">Jurisdiction</th>
-                        <th className="py-2 pr-2">Mechanism</th>
-                        <th className="py-2 pr-2">Line/Form</th>
-                        <th className="py-2 pr-2">Amount</th>
-                        <th className="py-2 pr-2">Reason</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {result.spouse.explanation.map((e) => (
-                        <tr key={e.id} className="border-b align-top">
-                          <td className="py-2 pr-2">{e.applied ? '✅' : '—'}</td>
-                          <td className="py-2 pr-2 font-medium">{e.name}</td>
-                          <td className="py-2 pr-2">{e.jurisdiction}</td>
-                          <td className="py-2 pr-2">{e.mechanism}</td>
-                          <td className="py-2 pr-2">{e.lineForm ?? ''}</td>
-                          <td className="py-2 pr-2">{e.amountApplied ? `$${e.amountApplied.toFixed(2)}` : ''}</td>
-                          <td className="py-2 pr-2 text-gray-700">{e.reason}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+      <div ref={resultsRef} className="scroll-mt-6">
+        {result && <Results result={result} split={split} splitStatus={splitStatus} />}
+      </div>
     </main>
   );
 }
