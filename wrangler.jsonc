@@ -1,0 +1,10 @@
+// Cloudflare Workers config: serve the static export in out/ (no server code).
+// Build command: npm run build   Deploy command: npx wrangler deploy
+{
+  "name": "canada-tax-estimator",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
