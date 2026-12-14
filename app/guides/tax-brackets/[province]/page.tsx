@@ -20,8 +20,11 @@ function load(slug: string) {
   return { code, y25, y26, p25: getProvince(y25, code), p26: getProvince(y26, code) };
 }
 
-export function generateMetadata({ params }: { params: { province: string } }): Metadata {
-  const d = load(params.province);
+type Props = { params: Promise<{ province: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { province } = await params;
+  const d = load(province);
   if (!d) return {};
   return {
     title: `${d.p26.name} tax brackets 2025 and 2026 | ${SITE_NAME}`,
@@ -34,8 +37,9 @@ function bpa(p: ProvinceConfig, federalBase: number): string {
   return b.followsFederal ? `${money(federalBase)} (matches the federal amount)` : money(b.base ?? 0);
 }
 
-export default function ProvinceBracketsPage({ params }: { params: { province: string } }) {
-  const d = load(params.province);
+export default async function ProvinceBracketsPage({ params }: Props) {
+  const { province } = await params;
+  const d = load(province);
   if (!d) notFound();
   const { code, y25, y26, p25, p26 } = d;
   const name = p26.name;
