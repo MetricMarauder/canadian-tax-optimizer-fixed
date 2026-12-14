@@ -6,5 +6,8 @@
   "assets": {
     "directory": "./out",
     "not_found_handling": "404-page"
-  }
+  },
+  // Pull request preview builds run `npx wrangler preview`, which needs this
+  // block. Empty means previews use the same top-level settings as production.
+  "previews": {}
 }
