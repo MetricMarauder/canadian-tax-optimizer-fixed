@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   });
   return [
     page('/', 1, 'monthly'),
+    page('/rrsp-vs-tfsa', 0.9, 'monthly'),
     page('/guides', 0.8, 'monthly'),
     ...GUIDES.map((g) => page(g.href, 0.7)),
     ...PROVINCES.map((p) => page(provinceGuideHref(p.code), 0.7)),

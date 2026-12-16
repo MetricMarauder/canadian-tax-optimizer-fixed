@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 
 const SITE_LINKS = [
   ['/', 'Calculator'],
+  ['/rrsp-vs-tfsa', 'RRSP vs TFSA planner'],
   ['/guides', 'All tax guides'],
   ['/about', 'About'],
   ['/privacy', 'Privacy'],

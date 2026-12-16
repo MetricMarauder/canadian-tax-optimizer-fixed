@@ -6,10 +6,11 @@ import { SITE_NAME } from '@/lib/site';
 
 const LINKS = [
   { href: '/', label: 'Calculator', active: (p: string) => p === '/' },
+  { href: '/rrsp-vs-tfsa', label: 'RRSP vs TFSA', active: (p: string) => p.startsWith('/rrsp-vs-tfsa') },
   { href: '/guides', label: 'Tax guides', active: (p: string) => p.startsWith('/guides') },
 ];
 
-/** Sticky top bar with the two main destinations, highlighting the current one. */
+/** Sticky top bar with the main destinations, highlighting the current one. */
 export function SiteHeader() {
   const pathname = usePathname() ?? '/';
   return (
@@ -29,7 +30,7 @@ export function SiteHeader() {
                 key={l.href}
                 href={l.href}
                 aria-current={on ? 'page' : undefined}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                className={`rounded-lg whitespace-nowrap px-2.5 py-1.5 text-sm font-medium sm:px-3 transition ${
                   on ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
