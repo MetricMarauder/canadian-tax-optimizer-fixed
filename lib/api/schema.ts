@@ -27,6 +27,8 @@ const PersonDeductionsSchema = z.object({
   rrspContributions: z.number().min(0).default(0),
   rrspDeductionLimit: z.number().min(0).default(0),
   fhsaContributions: z.number().min(0).default(0),
+  /** Has an FHSA or can open one (first-time home buyer). Lets the optimizer suggest FHSA amounts. */
+  fhsaEligible: z.boolean().default(false),
   rppContributions: z.number().min(0).default(0),
   unionDues: z.number().min(0).default(0),
   childCareExpenses: z.number().min(0).default(0),
@@ -66,6 +68,8 @@ const HouseholdSettingsSchema = z.object({
   rentPaid: z.number().min(0).default(0),
   propertyTaxPaid: z.number().min(0).default(0),
   northernOntario: z.boolean().default(false),
+  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no limit. */
+  savingsBudget: z.number().min(0).default(0),
 });
 
 export const CalculateRequestSchema = z.object({

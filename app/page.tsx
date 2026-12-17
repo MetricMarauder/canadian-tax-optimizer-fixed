@@ -6,6 +6,7 @@ import type {
   AppliedItem,
   CalculateRequest,
   CalculateResponse,
+  ContributionAdvice,
   ContributionSplit,
   MaritalStatus,
   ReturnResult,
@@ -163,6 +164,7 @@ type PersonForm = {
   rrspContributions: string;
   rrspDeductionLimit: string;
   fhsaContributions: string;
+  fhsaEligible: boolean;
   rppContributions: string;
   unionDues: string;
 
@@ -187,6 +189,7 @@ type HouseholdForm = {
   rentPaid: string;
   propertyTaxPaid: string;
   northernOntario: boolean;
+  savingsBudget: string;
 };
 
 const emptyPerson = (): PersonForm => ({
@@ -199,6 +202,7 @@ const emptyPerson = (): PersonForm => ({
   rrspContributions: '',
   rrspDeductionLimit: '',
   fhsaContributions: '',
+  fhsaEligible: false,
   rppContributions: '',
   unionDues: '',
   childCareExpenses: '',
@@ -228,6 +232,7 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
       rrspContributions: toNumber(p.rrspContributions),
       rrspDeductionLimit: toNumber(p.rrspDeductionLimit),
       fhsaContributions: toNumber(p.fhsaContributions),
+      fhsaEligible: p.fhsaEligible,
       rppContributions: toNumber(p.rppContributions),
       unionDues: toNumber(p.unionDues),
       childCareExpenses: toNumber(p.childCareExpenses),
@@ -296,6 +301,12 @@ function PersonFields({
         <Field label="FHSA contributions" hint="First Home Savings Account">
           <MoneyInput value={person.fhsaContributions} onChange={text('fhsaContributions')} />
         </Field>
+        <Toggle
+          label="First-time home buyer"
+          hint="Has an FHSA or could open one, so we can suggest FHSA amounts"
+          checked={person.fhsaEligible}
+          onChange={bool('fhsaEligible')}
+        />
         <Field label="Pension plan (RPP) contributions" hint="T4 box 20">
           <MoneyInput value={person.rppContributions} onChange={text('rppContributions')} />
         </Field>
@@ -461,6 +472,94 @@ function transferLines(t: NonNullable<CalculateResponse['transferSummary']>): st
   return lines;
 }
 
+type Status = 'idle' | 'running' | 'done' | 'error';
+
+function whoLabel(who: 'taxpayer' | 'spouse', couple: boolean): string {
+  if (!couple) return 'You';
+  return who === 'taxpayer' ? 'You' : 'Your spouse';
+}
+
+function accountsText(fhsa: number, rrsp: number, own: string): string {
+  const parts: string[] = [];
+  if (fhsa >= 0.5) parts.push(`${money(fhsa)} in ${own} FHSA`);
+  if (rrsp >= 0.5) parts.push(`${money(rrsp)} in ${own} RRSP`);
+  return parts.join(' and ');
+}
+
+/** Always shown after a calculation: how much more to put in an FHSA or RRSP, and who deducts it. */
+function AdviceCard({ status, advice, couple }: { status: Status; advice: ContributionAdvice | null; couple: boolean }) {
+  if (status === 'idle') return null;
+  if (status === 'running') {
+    return <p className="text-sm text-slate-500">Working out how much more to put in an RRSP or FHSA…</p>;
+  }
+  if (status === 'error' || !advice) {
+    return <p className="text-sm text-slate-500">The RRSP and FHSA suggestions couldn't be worked out for these inputs.</p>;
+  }
+  const hasRoom = advice.room.some((r) => r.fhsa + r.rrsp >= 1);
+  const pct = (r: number) => `${(r * 100).toFixed(1)}%`;
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+      <h3 className="text-base font-semibold text-emerald-900">
+        {advice.totalAmount >= 1
+          ? `Get about ${money(advice.totalGain)} more back by putting ${money(advice.totalAmount)} more in ${couple ? 'RRSPs or FHSAs' : 'an RRSP or FHSA'}`
+          : hasRoom
+            ? 'More RRSP or FHSA deductions wouldn’t raise your refund this year'
+            : 'No RRSP or FHSA room left to use this year'}
+      </h3>
+      {advice.suggestions.length > 0 && (
+        <ul className="mt-3 grid gap-1.5 text-sm text-emerald-950">
+          {advice.suggestions.map((s) => (
+            <li key={s.who}>
+              <span className="font-semibold">{whoLabel(s.who, couple)}:</span>{' '}
+              {accountsText(s.fhsa, s.rrsp, s.who === 'taxpayer' ? 'your' : 'their')}
+            </li>
+          ))}
+        </ul>
+      )}
+      {advice.totalAmount >= 1 && (
+        <p className="mt-2 text-xs text-emerald-900">
+          That’s about {pct(advice.totalGain / advice.totalAmount)} back on each dollar, counting refund and benefits.
+          FHSA comes first when you can open one: the deduction is the same, and the money comes out tax-free for a first
+          home. {advice.stoppedBy === 'budget' ? 'This uses the most you said you could put in.' : ''}
+        </p>
+      )}
+      {advice.tiers.length > 1 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-medium text-emerald-900">Dollar by dollar</summary>
+          <table className="mt-2 w-full">
+            <thead>
+              <tr className="text-left text-emerald-800">
+                {couple && <th className="py-1 font-medium">Who</th>}
+                <th className="py-1 font-medium">Amount</th>
+                <th className="py-1 text-right font-medium">Back</th>
+                <th className="py-1 text-right font-medium">Per dollar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {advice.tiers.map((t, i) => (
+                <tr key={i} className="border-t border-emerald-100">
+                  {couple && <td className="py-1.5">{whoLabel(t.who, couple)}</td>}
+                  <td className="py-1.5">{accountsText(t.fhsa, t.rrsp, t.who === 'taxpayer' ? 'your' : 'their')}</td>
+                  <td className="py-1.5 text-right tabular-nums">{money(t.gain)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{pct(t.rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+      {(advice.notes.length > 0 || advice.donationNote) && (
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-emerald-900">
+          {advice.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+          {advice.donationNote && <li>{advice.donationNote}</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const SPLIT_ROWS = [
   ['Your RRSP', 'taxpayerRrsp'],
   ["Spouse's RRSP", 'spouseRrsp'],
@@ -509,10 +608,14 @@ function Results({
   result,
   split,
   splitStatus,
+  advice,
+  adviceStatus,
 }: {
   result: CalculateResponse;
   split: ContributionSplit | null;
   splitStatus: 'idle' | 'running' | 'done' | 'error';
+  advice: ContributionAdvice | null;
+  adviceStatus: Status;
 }) {
   const h = result.household;
   const refund = h.refundOrOwing >= 0;
@@ -540,6 +643,8 @@ function Results({
           <Stat label="Benefits paid separately" value={money(h.benefitsPaidSeparatelyTotal)} />
         </div>
       </div>
+
+      <AdviceCard status={adviceStatus} advice={advice} couple={!!result.spouse} />
 
       <SplitCard status={splitStatus} split={split} />
 
@@ -594,6 +699,21 @@ export default function HomePage() {
   const [splitStatus, setSplitStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const splitWorker = useRef<Worker | null>(null);
   const splitRequestId = useRef(0);
+  const [advice, setAdvice] = useState<ContributionAdvice | null>(null);
+  const [adviceStatus, setAdviceStatus] = useState<Status>('idle');
+  const adviceWorker = useRef<Worker | null>(null);
+  const adviceRequestId = useRef(0);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('../lib/workers/contributionAdvice.worker.ts', import.meta.url));
+    worker.onmessage = (e: MessageEvent<{ id: number; advice?: ContributionAdvice; error?: string }>) => {
+      if (e.data.id !== adviceRequestId.current) return; // a newer calculation replaced this one
+      setAdvice(e.data.advice ?? null);
+      setAdviceStatus(e.data.error ? 'error' : 'done');
+    };
+    adviceWorker.current = worker;
+    return () => worker.terminate();
+  }, []);
   const resultsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -614,6 +734,7 @@ export default function HomePage() {
     rentPaid: '',
     propertyTaxPaid: '',
     northernOntario: false,
+    savingsBudget: '',
   });
   const [taxpayer, setTaxpayer] = useState<PersonForm>(() => emptyPerson());
   const [spouse, setSpouse] = useState<PersonForm>(() => emptyPerson());
@@ -629,6 +750,7 @@ export default function HomePage() {
         rentPaid: toNumber(household.rentPaid),
         propertyTaxPaid: toNumber(household.propertyTaxPaid),
         northernOntario: household.northernOntario,
+        savingsBudget: toNumber(household.savingsBudget),
       },
       taxpayer: personToInput(taxpayer, household.province),
     };
@@ -645,9 +767,16 @@ export default function HomePage() {
     setLoading(true);
     setSplit(null);
     setSplitStatus('idle');
+    setAdvice(null);
+    setAdviceStatus('idle');
     try {
       const res = calculate(request);
       setResult(res);
+      if (adviceWorker.current) {
+        adviceRequestId.current += 1;
+        setAdviceStatus('running');
+        adviceWorker.current.postMessage({ id: adviceRequestId.current, request });
+      }
       if (res.spouse && splitWorker.current) {
         splitRequestId.current += 1;
         setSplitStatus('running');
@@ -738,6 +867,12 @@ export default function HomePage() {
           <Field label="Property tax paid this year" hint="If you own your home">
             <MoneyInput value={household.propertyTaxPaid} onChange={(v) => setH('propertyTaxPaid', v)} />
           </Field>
+          <Field
+            label="Most you could still put in RRSPs or FHSAs"
+            hint="Household total, on top of what you enter below. Leave blank for no limit"
+          >
+            <MoneyInput value={household.savingsBudget} onChange={(v) => setH('savingsBudget', v)} />
+          </Field>
           {household.province === 'ON' && (
             <Toggle
               label="Lived in Northern Ontario"
@@ -777,7 +912,9 @@ export default function HomePage() {
       </div>
 
       <div ref={resultsRef} className="scroll-mt-20">
-        {result && <Results result={result} split={split} splitStatus={splitStatus} />}
+        {result && (
+          <Results result={result} split={split} splitStatus={splitStatus} advice={advice} adviceStatus={adviceStatus} />
+        )}
       </div>
 
       <GuideLinks />

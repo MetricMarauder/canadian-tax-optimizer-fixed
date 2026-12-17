@@ -19,6 +19,8 @@ export type PersonDeductions = {
   rrspContributions: number;
   rrspDeductionLimit: number;
   fhsaContributions?: number; // add FHSA
+  /** Has an FHSA or can open one (first-time home buyer). */
+  fhsaEligible?: boolean;
   rppContributions: number;
   unionDues: number;
   childCareExpenses: number;
@@ -79,6 +81,8 @@ export type HouseholdSettings = {
   tuitionTransferAmount?: number;
   /** Rent paid for the household's principal residence (OEPTC, B.C. renter's credit, Manitoba renters credit). */
   rentPaid?: number;
+  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no limit. */
+  savingsBudget?: number;
   /** Property tax paid for the household's principal residence (OEPTC). */
   propertyTaxPaid?: number;
   /** Lived in Northern Ontario on December 31 (Northern Ontario energy credit). */
@@ -230,4 +234,30 @@ export type CalculateResponse = {
     benefitClaimant: 'taxpayer' | 'spouse' | null;
     cwbClaimant: 'taxpayer' | 'spouse' | null;
   };
+};
+
+/** One step (or a tier of steps at about the same rate) of the contribution advice. */
+export type AdviceStep = {
+  who: 'taxpayer' | 'spouse';
+  fhsa: number;
+  rrsp: number;
+  /** Extra refund plus benefits from this step. */
+  gain: number;
+  /** gain per dollar contributed. */
+  rate: number;
+};
+
+/** How much more to put in an FHSA or RRSP this year, and who should deduct it. */
+export type ContributionAdvice = {
+  suggestions: { who: 'taxpayer' | 'spouse'; fhsa: number; rrsp: number }[];
+  tiers: AdviceStep[];
+  totalAmount: number;
+  totalGain: number;
+  room: { who: 'taxpayer' | 'spouse'; fhsa: number; rrsp: number; rrspEstimated: boolean }[];
+  /** Why the suggestion stops: room used, budget used, or the next dollar would save less than the lowest tax rate. */
+  stoppedBy: 'room' | 'budget' | 'rate';
+  lowestRate: number;
+  notes: string[];
+  /** Shown only once all FHSA and RRSP room is used: donations are a last resort. */
+  donationNote?: string;
 };

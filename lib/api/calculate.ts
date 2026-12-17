@@ -1,8 +1,9 @@
 import { ZodError } from 'zod';
-import type { CalculateRequest, CalculateResponse, ContributionSplit } from '@/lib/api/types';
+import type { CalculateRequest, CalculateResponse, ContributionAdvice, ContributionSplit } from '@/lib/api/types';
 import { CalculateRequestSchema } from '@/lib/api/schema';
 import { calculateOptimizedHouseholdFromItems } from '@/lib/tax/household';
 import { optimizeContributionSplit } from '@/lib/tax/contributionSplit';
+import { adviseContributions } from '@/lib/tax/contributionAdvice';
 import { RULE_ITEMS } from '@/lib/rules/catalog';
 
 function parse(input: unknown): CalculateRequest {
@@ -37,4 +38,12 @@ export function calculate(input: unknown): CalculateResponse {
  */
 export function calculateContributionSplit(input: unknown): ContributionSplit | undefined {
   return optimizeContributionSplit(parse(input), RULE_ITEMS);
+}
+
+/**
+ * How much more to put in an FHSA or RRSP this year and who should deduct it, for single filers
+ * and couples. Reruns the household calculation many times, so the page runs it in a Web Worker.
+ */
+export function calculateContributionAdvice(input: unknown): ContributionAdvice {
+  return adviseContributions(parse(input), RULE_ITEMS);
 }
