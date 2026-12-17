@@ -1,0 +1,29 @@
+{
+  "year": 2026,
+  "province": "ON",
+  "household": { "maritalStatus": "single" },
+  "taxpayer": {
+    "age": 32,
+    "income": { "employment": 95000, "other": 0, "capitalGains": 6000, "eligibleDividends": 0 },
+    "deductions": {
+      "rrspContributions": 2000,
+      "rrspDeductionLimit": 18000,
+      "fhsaContributions": 0,
+      "rppContributions": 0,
+      "unionDues": 0,
+      "childCareExpenses": 0,
+      "numChildrenUnder7": 0,
+      "numChildren7to16": 0,
+      "numChildrenDTCEligible": 0
+    },
+    "credits": { "hasDisabilityDTC": false, "donations": 0, "tuitionFees": 0 },
+    "benefits": { "cwbEligible": false, "cwbDisabilityEligible": false, "includeBenefitsEstimates": true },
+    "taxesWithheld": 22000
+  },
+  "optimizer": {
+    "budget": 12000,
+    "objective": "refund",
+    "maxDonation": 0,
+    "taxpayer": { "fhsaEligible": true, "fhsaRoom": 8000, "unrealizedCapitalLosses": 4000 }
+  }
+}

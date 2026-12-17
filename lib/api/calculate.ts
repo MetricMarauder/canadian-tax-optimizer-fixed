@@ -6,7 +6,8 @@ import { optimizeContributionSplit } from '@/lib/tax/contributionSplit';
 import { adviseContributions } from '@/lib/tax/contributionAdvice';
 import { RULE_ITEMS } from '@/lib/rules/catalog';
 
-function parse(input: unknown): CalculateRequest {
+/** Validates and normalizes a calculate request (throws a readable error if invalid). */
+export function parseCalculateRequest(input: unknown): CalculateRequest {
   try {
     const parsed = CalculateRequestSchema.parse(input);
     // The household's province applies to both returns (residence on December 31).
@@ -29,7 +30,7 @@ function parse(input: unknown): CalculateRequest {
  * browser, so no income data is sent to a server.
  */
 export function calculate(input: unknown): CalculateResponse {
-  return calculateOptimizedHouseholdFromItems(parse(input), RULE_ITEMS);
+  return calculateOptimizedHouseholdFromItems(parseCalculateRequest(input), RULE_ITEMS);
 }
 
 /**
@@ -37,7 +38,7 @@ export function calculate(input: unknown): CalculateResponse {
  * single filer. Takes about a second, so the page runs it in a Web Worker.
  */
 export function calculateContributionSplit(input: unknown): ContributionSplit | undefined {
-  return optimizeContributionSplit(parse(input), RULE_ITEMS);
+  return optimizeContributionSplit(parseCalculateRequest(input), RULE_ITEMS);
 }
 
 /**
@@ -45,5 +46,5 @@ export function calculateContributionSplit(input: unknown): ContributionSplit | 
  * and couples. Reruns the household calculation many times, so the page runs it in a Web Worker.
  */
 export function calculateContributionAdvice(input: unknown): ContributionAdvice {
-  return adviseContributions(parse(input), RULE_ITEMS);
+  return adviseContributions(parseCalculateRequest(input), RULE_ITEMS);
 }

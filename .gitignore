@@ -8,3 +8,6 @@ out
 # build/test artifacts
 *.tsbuildinfo
 .vitest/
+
+# personal tax scenarios and results (never commit)
+private/
