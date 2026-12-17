@@ -1239,5 +1239,28 @@
         }
       }
     }
+  },
+  "retirement": {
+    "ageAmount": {
+      "max": 9028,
+      "threshold": 45522,
+      "rate": 0.15
+    },
+    "pensionIncomeAmount": 2000,
+    "oas": {
+      "annualMax": 8881.08,
+      "recoveryThreshold": 93454,
+      "recoveryRate": 0.15
+    },
+    "cppPension": {
+      "baseRate": 0.25,
+      "enhancedFirstRate": 0.0833,
+      "enhancedSecondRate": 0.3333,
+      "enhancementStartYear": 2019,
+      "fullEnhancementYears": 40
+    },
+    "rrspEarnedIncomeRate": 0.18,
+    "rrspDollarLimit": 32490,
+    "tfsaAnnualLimit": 7000
   }
 }

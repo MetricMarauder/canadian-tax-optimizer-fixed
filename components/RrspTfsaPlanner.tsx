@@ -3,8 +3,8 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { planSavings, type PlannerBand, type SavingsPlan } from '@/lib/tax/savingsPlanner';
-import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
+import { estimateCppPension, planSavings, type SavingsPlan } from '@/lib/tax/savingsPlanner';
+import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, getConfig, type ProvinceCode } from '@/lib/tax/config';
 
 function toNumber(v: string): number {
   const cleaned = v.replace(/[$,%\s]/g, '');
@@ -75,12 +75,14 @@ type Form = {
   year: number;
   age: string;
   employmentIncome: string;
-  amount: string;
+  yearlySavings: string;
   rrspRoom: string;
-  retirementIncome: string;
-  yearsToRetirement: string;
-  realReturn: string;
+  retirementAge: string;
   withdrawalYears: string;
+  realReturn: string;
+  otherRetirementIncome: string;
+  cppPension: string;
+  includeOas: boolean;
 };
 
 const INITIAL: Form = {
@@ -88,104 +90,122 @@ const INITIAL: Form = {
   year: DEFAULT_YEAR,
   age: '',
   employmentIncome: '',
-  amount: '',
+  yearlySavings: '',
   rrspRoom: '',
-  retirementIncome: '',
-  yearsToRetirement: '',
-  realReturn: '4',
+  retirementAge: '65',
   withdrawalYears: '25',
+  realReturn: '4',
+  otherRetirementIncome: '',
+  cppPension: '',
+  includeOas: true,
 };
 
-function bandLabel(b: PlannerBand, i: number): string {
-  const range = `${money(b.from)} to ${money(b.to)}`;
-  return i === 0 ? `First ${money(b.to)}` : range;
+function headlineFor(plan: SavingsPlan): string {
+  const r = plan.recommended;
+  if (r.rrspPerYear === 0 && r.tfsaPerYear === 0) return 'Nothing to place yet';
+  if (r.rrspPerYear === 0) return `Put all ${money(r.tfsaPerYear)} a year in your TFSA`;
+  if (r.tfsaPerYear < 1) return `Put ${money(r.rrspPerYear)} a year in your RRSP`;
+  return `Put ${money(r.rrspPerYear)} a year in your RRSP and ${money(r.tfsaPerYear)} in your TFSA`;
 }
 
-function Results({ plan }: { plan: SavingsPlan }) {
-  const headline =
-    plan.amount === 0
-      ? 'Nothing to place yet'
-      : plan.rrspAmount === plan.amount
-        ? `Put all ${money(plan.amount)} in your RRSP`
-        : plan.rrspAmount === 0
-          ? `Put all ${money(plan.amount)} in your TFSA`
-          : `Put ${money(plan.rrspAmount)} in your RRSP and ${money(plan.tfsaAmount)} in your TFSA`;
-  const best = plan.recommended.afterTaxValue;
+function Results({ plan, retirementAge }: { plan: SavingsPlan; retirementAge: number }) {
+  const r = plan.recommended;
+  const b = plan.baseline;
+  const best = r.afterTaxIncome;
   const strategies = [
     ['Recommended split', plan.recommended],
     ['All in the TFSA', plan.allTfsa],
-    ['RRSP up to your room, rest in the TFSA', plan.allRrsp],
+    ['RRSP up to your room, rest in the TFSA', plan.maxRrsp],
   ] as const;
+  const totalBefore = b.cpp + b.oas + b.other + r.rrspWithdrawal + r.tfsaWithdrawal;
+  const totalTax = b.taxOnBaseline + r.taxOnWithdrawal;
+  const rows: [string, number][] = [
+    [b.cppEstimated ? 'CPP (estimated)' : 'CPP', b.cpp],
+    ['OAS', b.oas],
+    ['Workplace pension and other income', b.other],
+    ['RRSP withdrawals', r.rrspWithdrawal],
+    ['TFSA withdrawals', r.tfsaWithdrawal],
+  ];
 
   return (
     <section className="grid gap-5">
       <div className="rounded-2xl bg-emerald-700 p-6 text-white shadow-sm">
-        <p className="text-sm opacity-90">Where each dollar does more</p>
-        <h2 className="mt-1 text-2xl font-bold">{headline}</h2>
-        {plan.amount > 0 && (
+        <p className="text-sm opacity-90">Every year from now until {retirementAge}</p>
+        <h2 className="mt-1 text-2xl font-bold">{headlineFor(plan)}</h2>
+        {r.rrspPerYear + r.tfsaPerYear > 0 && (
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <Stat label="Into your RRSP" value={money(plan.rrspAmount)} />
-            <Stat label="Into your TFSA" value={money(plan.tfsaAmount)} />
-            <Stat label="Refund and benefits from the RRSP this year" value={money(plan.refundNow)} />
+            <Stat label="Refund and benefits from the RRSP, each year" value={money(r.refundPerYear)} />
+            <Stat label={`Saved by ${retirementAge}, RRSP and TFSA`} value={money(r.rrspBalance + r.tfsaBalance)} />
+            <Stat label="After-tax income a year from your savings in retirement" value={money(r.afterTaxIncome)} />
           </div>
         )}
       </div>
 
-      {plan.bands.length > 0 && (
+      {r.rrspPerYear + r.tfsaPerYear > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <h3 className="text-base font-semibold text-slate-900">Dollar by dollar</h3>
+          <h3 className="text-base font-semibold text-slate-900">Your retirement income with this plan</h3>
           <p className="mt-1 text-sm text-slate-600">
-            An RRSP dollar saves tax at your rate now and is taxed at your rate later. A TFSA dollar is taxed now and
-            never again. Whichever rate is higher decides.
+            Each year of retirement, in today’s dollars. Withdrawals are spread evenly while the rest keeps growing.
+          </p>
+          <table className="mt-3 w-full text-sm">
+            <tbody>
+              {rows
+                .filter(([, v]) => v > 0)
+                .map(([label, v]) => (
+                  <tr key={label} className="border-t border-slate-100 first:border-t-0">
+                    <td className="py-2 text-slate-800">{label}</td>
+                    <td className="py-2 text-right tabular-nums">{money(v)}</td>
+                  </tr>
+                ))}
+              <tr className="border-t border-slate-200">
+                <td className="py-2 text-slate-800">Tax and OAS clawback</td>
+                <td className="py-2 text-right tabular-nums">−{money(totalTax)}</td>
+              </tr>
+              <tr className="border-t border-slate-200 font-semibold">
+                <td className="py-2 text-slate-900">After tax</td>
+                <td className="py-2 text-right tabular-nums">{money(totalBefore - totalTax)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="mt-3 text-sm text-slate-600">
+            Each RRSP dollar gets back {pct(plan.rateNow)} now and pays about {pct(plan.rateLater)} when it comes out on
+            top of your other retirement income.
+          </p>
+        </div>
+      )}
+
+      {r.rrspPerYear + r.tfsaPerYear > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <h3 className="text-base font-semibold text-slate-900">How the choices compare</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            Extra after-tax income a year in retirement from your savings, in today’s dollars.
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-slate-500">
-                  <th className="py-1.5 font-medium">Savings</th>
-                  <th className="py-1.5 text-right font-medium">Rate now</th>
-                  <th className="py-1.5 text-right font-medium">Rate later</th>
-                  <th className="py-1.5 text-right font-medium">Goes to</th>
+                  <th className="py-1.5 font-medium">Plan</th>
+                  <th className="py-1.5 text-right font-medium">RRSP / TFSA a year</th>
+                  <th className="py-1.5 text-right font-medium">Income a year</th>
+                  <th className="py-1.5 text-right font-medium" />
                 </tr>
               </thead>
               <tbody>
-                {plan.bands.map((b, i) => (
-                  <tr key={b.from} className="border-t border-slate-100">
-                    <td className="py-2 text-slate-800">{bandLabel(b, i)}</td>
-                    <td className="py-2 text-right tabular-nums">{pct(b.rateNow)}</td>
-                    <td className="py-2 text-right tabular-nums">{b.overRoom ? 'No RRSP room' : pct(b.rateLater)}</td>
-                    <td className={`py-2 text-right font-semibold ${b.account === 'RRSP' ? 'text-emerald-800' : 'text-sky-800'}`}>
-                      {b.account}
+                {strategies.map(([label, s]) => (
+                  <tr key={label} className="border-t border-slate-100">
+                    <td className="py-2 text-slate-800">{label}</td>
+                    <td className="py-2 text-right tabular-nums text-slate-600">
+                      {money(s.rrspPerYear)} / {money(s.tfsaPerYear)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{money(s.afterTaxIncome)}</td>
+                    <td className="py-2 pl-3 text-right text-xs tabular-nums text-slate-500">
+                      {s.afterTaxIncome < best - 0.5 ? `${money(s.afterTaxIncome - best)}` : 'best'}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-xs text-slate-500">
-            Rates include income-tested benefits and credits, not only tax brackets, so they can differ from the bracket
-            rate.
-          </p>
-        </div>
-      )}
-
-      {plan.amount > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <h3 className="text-base font-semibold text-slate-900">What it’s worth at retirement</h3>
-          <p className="mt-1 text-sm text-slate-600">After tax, in today’s dollars, if the money grows by {pct(plan.growth - 1)} in total.</p>
-          <table className="mt-3 w-full text-sm">
-            <tbody>
-              {strategies.map(([label, s]) => (
-                <tr key={label} className="border-t border-slate-100 first:border-t-0">
-                  <td className="py-2 text-slate-800">{label}</td>
-                  <td className="py-2 text-right tabular-nums">{money(s.afterTaxValue)}</td>
-                  <td className="py-2 text-right text-xs tabular-nums text-slate-500">
-                    {s.afterTaxValue < best - 0.5 ? `${money(s.afterTaxValue - best)}` : 'best'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       )}
 
@@ -211,38 +231,64 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 export function RrspTfsaPlanner() {
   const [form, setForm] = useState<Form>(INITIAL);
-  const [plan, setPlan] = useState<SavingsPlan | null>(null);
+  const [plan, setPlan] = useState<{ plan: SavingsPlan; retirementAge: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
   const set = <K extends keyof Form>(k: K) => (v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  const ageNum = Math.round(toNumber(form.age));
+  const incomeNum = toNumber(form.employmentIncome);
+  const cfg = getConfig(form.year);
+  const roomHint =
+    incomeNum > 0
+      ? String(Math.round(Math.min(cfg.retirement.rrspEarnedIncomeRate * incomeNum, cfg.retirement.rrspDollarLimit)))
+      : '18% of income';
+  const cppHint =
+    incomeNum > 0 && ageNum >= 18 && ageNum <= 70
+      ? String(Math.round(estimateCppPension(cfg, { employmentIncome: incomeNum, age: ageNum, year: form.year })))
+      : 'Estimated';
+
   function submit() {
     setError(null);
-    const age = toNumber(form.age);
-    if (age < 18 || age > 71) {
-      setError('Enter an age from 18 to 71 (RRSPs close at the end of the year you turn 71).');
+    if (ageNum < 18 || ageNum > 70) {
+      setError('Enter an age from 18 to 70.');
       return;
     }
-    if (toNumber(form.employmentIncome) <= 0 || toNumber(form.amount) <= 0) {
-      setError('Enter your employment income and how much you plan to save.');
+    if (incomeNum <= 0 || toNumber(form.yearlySavings) <= 0) {
+      setError('Enter your employment income and how much you save each year.');
       return;
     }
-    const yearsToRetirement = form.yearsToRetirement.trim() === '' ? Math.max(0, 65 - age) : Math.round(toNumber(form.yearsToRetirement));
+    const retirementAge = form.retirementAge.trim() === '' ? 65 : Math.round(toNumber(form.retirementAge));
+    if (retirementAge < 55 || retirementAge > 71 || retirementAge <= ageNum) {
+      setError('Enter a retirement age from 55 to 71 that is after your current age.');
+      return;
+    }
+    const withdrawalYears = form.withdrawalYears.trim() === '' ? 25 : Math.round(toNumber(form.withdrawalYears));
+    if (withdrawalYears < 1 || withdrawalYears > 40) {
+      setError('Spread withdrawals over 1 to 40 years.');
+      return;
+    }
+    const realReturn = (form.realReturn.trim() === '' ? 4 : toNumber(form.realReturn)) / 100;
+    if (realReturn < -0.05 || realReturn > 0.15) {
+      setError('Enter a yearly return after inflation from −5% to 15%.');
+      return;
+    }
     try {
       const result = planSavings({
         year: form.year,
         province: form.province,
-        age: Math.round(age),
-        employmentIncome: toNumber(form.employmentIncome),
-        amount: toNumber(form.amount),
-        rrspRoom: toNumber(form.rrspRoom),
-        retirementIncome: toNumber(form.retirementIncome),
-        yearsToRetirement,
-        realReturn: toNumber(form.realReturn) / 100,
-        withdrawalYears: Math.max(1, Math.round(toNumber(form.withdrawalYears))),
-        retirementAge: Math.max(50, Math.round(age + yearsToRetirement)),
+        age: ageNum,
+        employmentIncome: incomeNum,
+        yearlySavings: toNumber(form.yearlySavings),
+        rrspRoomPerYear: toNumber(form.rrspRoom),
+        retirementAge,
+        withdrawalYears,
+        realReturn,
+        otherRetirementIncome: toNumber(form.otherRetirementIncome),
+        cppPension: form.cppPension.trim() === '' ? undefined : toNumber(form.cppPension),
+        includeOas: form.includeOas,
       });
-      setPlan(result);
+      setPlan({ plan: result, retirementAge });
       requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (e: any) {
       setPlan(null);
@@ -255,7 +301,8 @@ export function RrspTfsaPlanner() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">RRSP or TFSA?</h1>
         <p className="mt-2 text-slate-600">
-          See where each dollar you save this year does more, using the same tax math as the{' '}
+          See how to split what you save every year between an RRSP and a TFSA, from your income today through
+          retirement, using the same tax math as the{' '}
           <Link href="/" className="font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800">
             refund calculator
           </Link>
@@ -263,7 +310,7 @@ export function RrspTfsaPlanner() {
         </p>
       </div>
 
-      <Card title="This year" subtitle="Your income and what you plan to save">
+      <Card title="Today" subtitle="Your income and what you save each year">
         <Field label="Province or territory">
           <select className={inputClass} value={form.province} onChange={(e) => set('province')(e.target.value as ProvinceCode)}>
             {PROVINCES.map((p) => (
@@ -286,37 +333,49 @@ export function RrspTfsaPlanner() {
         <Field label="Your age">
           <TextInput value={form.age} onChange={set('age')} placeholder="35" />
         </Field>
-        <Field label="Employment income" hint="Before tax and before any RRSP deduction">
+        <Field label="Employment income" hint="Before tax. Assumed to keep pace with inflation until you retire">
           <TextInput prefix="$" value={form.employmentIncome} onChange={set('employmentIncome')} />
         </Field>
-        <Field label="Amount to save" hint="Pre-tax pay you want to put away this year">
-          <TextInput prefix="$" value={form.amount} onChange={set('amount')} />
+        <Field label="Savings each year" hint="Take-home pay you set aside every year. Any RRSP refund is reinvested">
+          <TextInput prefix="$" value={form.yearlySavings} onChange={set('yearlySavings')} />
         </Field>
-        <Field label="RRSP room left" hint="From your notice of assessment. Leave blank if unsure">
-          <TextInput prefix="$" value={form.rrspRoom} onChange={set('rrspRoom')} />
+        <Field label="New RRSP room each year" hint="Leave blank for 18% of income up to the limit">
+          <TextInput prefix="$" value={form.rrspRoom} onChange={set('rrspRoom')} placeholder={roomHint} />
         </Field>
       </Card>
 
       <Card title="Retirement" subtitle="In today’s dollars">
-        <Field label="Yearly income in retirement" hint="CPP, OAS, pensions and other RRSP withdrawals you expect">
-          <TextInput prefix="$" value={form.retirementIncome} onChange={set('retirementIncome')} />
+        <Field label="Age you start withdrawing">
+          <TextInput value={form.retirementAge} onChange={set('retirementAge')} placeholder="65" />
         </Field>
-        <Field label="Years until you start withdrawing" hint="Leave blank to use age 65">
-          <TextInput value={form.yearsToRetirement} onChange={set('yearsToRetirement')} placeholder={form.age ? String(Math.max(0, 65 - toNumber(form.age))) : '30'} />
+        <Field label="Years you’ll spread withdrawals over">
+          <TextInput value={form.withdrawalYears} onChange={set('withdrawalYears')} placeholder="25" />
         </Field>
         <Field label="Yearly return after inflation">
           <TextInput suffix="%" value={form.realReturn} onChange={set('realReturn')} placeholder="4" />
         </Field>
-        <Field label="Years you’ll spread RRSP withdrawals over">
-          <TextInput value={form.withdrawalYears} onChange={set('withdrawalYears')} placeholder="25" />
+        <Field label="Workplace pension and other income" hint="Yearly, taxable, not counting CPP, OAS or these savings">
+          <TextInput prefix="$" value={form.otherRetirementIncome} onChange={set('otherRetirementIncome')} />
         </Field>
+        <Field label="CPP or QPP at 65" hint="Leave blank to estimate it from your income">
+          <TextInput prefix="$" value={form.cppPension} onChange={set('cppPension')} placeholder={cppHint} />
+        </Field>
+        <label className="flex items-center gap-2 self-end pb-2.5 text-sm text-slate-800">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+            checked={form.includeOas}
+            onChange={(e) => set('includeOas')(e.target.checked)}
+          />
+          Include a full OAS pension
+        </label>
         <div className="flex flex-col gap-3 sm:col-span-2 sm:flex-row sm:items-center">
           <button
             type="button"
             onClick={submit}
             className="w-full rounded-xl bg-emerald-700 px-6 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-700/30 sm:w-auto"
           >
-            Compare RRSP and TFSA
+            Plan my savings
           </button>
           <span className="text-xs text-slate-500">Everything stays in your browser. Nothing is sent or saved.</span>
         </div>
@@ -328,22 +387,25 @@ export function RrspTfsaPlanner() {
       </Card>
 
       <div ref={resultsRef} className="scroll-mt-20">
-        {plan && <Results plan={plan} />}
+        {plan && <Results plan={plan.plan} retirementAge={plan.retirementAge} />}
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-relaxed text-slate-600 shadow-sm sm:p-6">
         <h2 className="text-base font-semibold text-slate-900">How this works</h2>
         <p className="mt-2">
           Both accounts grow tax-free. An RRSP gives you a deduction now and is taxed when you withdraw; a TFSA is paid
-          from after-tax money and is never taxed again. So a dollar does more in the RRSP when your rate now is higher
-          than your rate later, and more in the TFSA when it isn’t.
+          from after-tax money and is never taxed again.
         </p>
         <p className="mt-2">
-          The planner works out both rates with the calculator’s own engine, a slice of your savings at a time. The rate
-          now is the refund plus any extra benefits from deducting that slice. The rate later is the tax plus any
-          benefits lost from withdrawing it, spread over your withdrawal years, on top of your other retirement income.
-          Big contributions can drop you into a lower bracket, and big withdrawals can push you into a higher one, so
-          the best answer is sometimes a split.
+          The planner assumes you set aside the same take-home amount every year from now until you retire, at your
+          current income. Every RRSP dollar you put in brings a refund, worked out with the calculator’s own engine, and
+          that refund is saved too, so an RRSP dollar costs you less than a dollar. Both balances grow at the return you
+          enter, then are drawn down evenly over your withdrawal years while the rest keeps growing.
+        </p>
+        <p className="mt-2">
+          In retirement, RRSP withdrawals are taxed on top of CPP, OAS and any pension, with the federal age and pension
+          credits and the OAS clawback. The planner tries every split up to your RRSP room and shows the one that leaves
+          you the most to spend each year. Everything is in today’s dollars, at today’s tax rules.
         </p>
       </section>
     </main>
