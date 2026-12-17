@@ -193,7 +193,21 @@ export function calculateTaxFromItems(
   const benefitsApplied = [...engine.benefitsPaidSeparately, ...provincial.benefits];
   const refundableTotal = round2(sum(refundableApplied.map((r) => r.amount)));
   const benefitsPaidSeparatelyTotal = round2(sum(benefitsApplied.map((r) => r.amount)));
-  const taxPayableTotal = round2(fedAfter + provincial.taxPayable);
+  // Advance CWB payments were already paid during the year, so the return adds them back (line 41500)
+  // while the full CWB is claimed on line 45300.
+  const acwbReceived = round2(Math.max(0, person.benefits.acwbReceived ?? 0));
+  const cwbRow = explanation.find((r) => /^canada workers benefit/i.test(r.name));
+  const cwb = { amount: round2(cwbRow?.applied ? cwbRow.amountApplied ?? 0 : 0), reason: cwbRow?.reason ?? '' };
+  const acwbRow = explanation.find((r) => /^advanced canada workers benefit/i.test(r.name));
+  if (acwbRow) {
+    acwbRow.applied = acwbReceived > 0;
+    acwbRow.amountApplied = acwbReceived;
+    acwbRow.reason =
+      acwbReceived > 0
+        ? `Advance payments of $${acwbReceived} already received are added back, since the full CWB is claimed on line 45300.`
+        : 'No advance payments entered.';
+  }
+  const taxPayableTotal = round2(fedAfter + provincial.taxPayable + acwbReceived);
   const refundOrOwing = round2(person.taxesWithheld - taxPayableTotal + refundableTotal);
 
   const federal: TaxBreakdown = {
@@ -213,6 +227,8 @@ export function calculateTaxFromItems(
     refundableCreditsAndBenefitsTotal: refundableTotal,
     benefitsPaidSeparatelyTotal,
     benefitsPaidSeparately: benefitsApplied,
+    cwb,
+    acwbReceived,
     payroll: {
       cppContributions: payroll.cppTotal,
       cppEnhancedDeduction: payroll.cppEnhanced,

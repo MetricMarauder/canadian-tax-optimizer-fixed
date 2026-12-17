@@ -37,6 +37,8 @@ export type PersonBenefits = {
   cwbEligible: boolean;
   cwbDisabilityEligible: boolean;
   includeBenefitsEstimates: boolean;
+  /** Advance CWB payments received during the year (RC210 slip). Added back on line 41500. */
+  acwbReceived?: number;
 };
 
 export type PersonInput = {
@@ -170,6 +172,10 @@ export type ReturnResult = {
   /** Estimated benefits paid separately after assessment (GST/HST credit, OSTC). */
   benefitsPaidSeparatelyTotal: number;
   benefitsPaidSeparately: AppliedItem[];
+  /** Canada Workers Benefit on this return, with why it is or isn't paid. */
+  cwb: { amount: number; reason: string };
+  /** Advance CWB payments already received, added to tax on line 41500. */
+  acwbReceived: number;
   /** Employee CPP/EI estimated from employment income. */
   payroll: PayrollSummary;
   federal: JurisdictionBreakdown;

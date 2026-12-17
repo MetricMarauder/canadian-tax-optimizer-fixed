@@ -176,6 +176,7 @@ type PersonForm = {
   hasDisabilityDTC: boolean;
   cwbEligible: boolean;
   cwbDisabilityEligible: boolean;
+  acwbReceived: string;
   includeBenefitsEstimates: boolean;
 };
 
@@ -209,6 +210,7 @@ const emptyPerson = (): PersonForm => ({
   hasDisabilityDTC: false,
   cwbEligible: true,
   cwbDisabilityEligible: false,
+  acwbReceived: '',
   includeBenefitsEstimates: true,
 });
 
@@ -241,6 +243,7 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
     benefits: {
       cwbEligible: p.cwbEligible,
       cwbDisabilityEligible: p.cwbDisabilityEligible,
+      acwbReceived: p.cwbEligible || p.cwbDisabilityEligible ? toNumber(p.acwbReceived) : 0,
       includeBenefitsEstimates: p.includeBenefitsEstimates,
     },
     taxesWithheld: toNumber(p.taxesWithheld),
@@ -330,7 +333,7 @@ function PersonFields({
         />
         <Toggle
           label="Can get the Canada Workers Benefit"
-          hint="19 or older and not a full-time student for more than 13 weeks"
+          hint="Turn off if you were a full-time student for more than 13 weeks with no eligible dependant, or in prison for 90 days or more in the year. Age and income are checked for you"
           checked={person.cwbEligible}
           onChange={bool('cwbEligible')}
         />
@@ -340,6 +343,11 @@ function PersonFields({
             checked={person.cwbDisabilityEligible}
             onChange={bool('cwbDisabilityEligible')}
           />
+        )}
+        {person.cwbEligible && (
+          <Field label="Advance CWB payments received" hint="From your RC210 slip. Leave blank if you got none">
+            <MoneyInput value={person.acwbReceived} onChange={text('acwbReceived')} />
+          </Field>
         )}
         <Toggle
           label="Include benefits paid during the year"
@@ -410,7 +418,28 @@ function PersonResult({ title, r }: { title: string; r: ReturnResult }) {
         <ItemList title="Tax credits" caption="Lower tax owed" items={[...credits, ...applicable(extras)]} />
         <ItemList title="Refundable credits" caption="Paid even if no tax is owed" items={refundable} />
         <ItemList title="Benefits paid separately" caption="Paid by CRA from July, not part of the refund" items={benefits} />
+        <CwbSummary r={r} />
       </div>
+    </div>
+  );
+}
+
+/** The Canada Workers Benefit always gets a line, with the reason when it is $0. */
+function CwbSummary({ r }: { r: ReturnResult }) {
+  const paid = r.cwb.amount >= 0.5;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium text-slate-800">Canada Workers Benefit</span>
+        <span className="shrink-0 font-semibold tabular-nums text-slate-900">{money(r.cwb.amount)}</span>
+      </div>
+      {r.cwb.reason && <p className="mt-1 text-xs text-slate-600">{paid ? r.cwb.reason : `Not paid. ${r.cwb.reason}`}</p>}
+      {r.acwbReceived > 0 && (
+        <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2">
+          <span className="text-slate-700">Advance payments already received, taken back on line 41500</span>
+          <span className="shrink-0 font-medium tabular-nums text-rose-700">−{money(r.acwbReceived)}</span>
+        </div>
+      )}
     </div>
   );
 }
