@@ -1,123 +1,145 @@
 import { z } from 'zod';
-import type { CalculateRequest } from '@/lib/api/types';
+import type { CalculateRequest, CalculateResponse } from '@/lib/api/types';
 import { calculate } from '@/lib/api/calculate';
-import { PROVINCE_CODES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
+import { getConfig, PROVINCE_CODES, SUPPORTED_YEARS, type ProvinceCode, type TaxYearConfig } from '@/lib/tax/config';
 import { householdCash } from '@/lib/tax/contributionSplit';
 import { round2 } from '@/lib/tax/income';
 
 /**
  * RRSP vs TFSA planner.
  *
- * The question: for each dollar of pay you set aside this year, does it end up worth more in an
- * RRSP or a TFSA? Both grow tax-free, so the answer comes down to two rates:
+ * Projects a working life at today's income to retirement and through it, all in today's dollars
+ * (so brackets and benefits are assumed to keep pace with inflation and the return is after
+ * inflation):
  *
- * - the rate now: refund plus benefits gained by deducting that dollar this year;
- * - the rate later: tax plus benefits lost by withdrawing it (grown) in retirement.
+ * 1. Working years: every year until retirement you set aside the same take-home amount. An RRSP
+ *    contribution R costs R minus the refund and benefits it brings (from `calculate()` at your
+ *    income); whatever take-home money is left goes to the TFSA. RRSP contributions are capped at
+ *    your yearly room (18% of income up to the dollar limit, unless you enter your own).
+ * 2. Retirement income: CPP/QPP is estimated from your current earnings, plus OAS and any workplace
+ *    pension you enter.
+ * 3. Retirement years: both balances keep growing while you draw them down in equal yearly amounts
+ *    over the withdrawal years. RRSP/RRIF withdrawals are taxed on top of your other retirement
+ *    income (with the federal age amount, pension income amount and OAS clawback); TFSA
+ *    withdrawals aren't taxed.
  *
- * A dollar of pay in an RRSP is worth G × (1 − rate later) after tax at retirement. The same
- * dollar taken as pay and put in a TFSA is worth G × (1 − rate now). So the RRSP wins exactly when
- * the rate now is higher.
- *
- * Both rates come from the estimator's own calculation (`calculate()`), so brackets, credits,
- * surtaxes, low-income reductions and income-tested benefits all count. The savings are split into
- * slices; RRSP slices come off the top of this year's income, and their withdrawals stack on top of
- * the other retirement income. Everything is in today's dollars, using this year's rules, which
- * assumes brackets and benefits keep pace with inflation and the return entered is after inflation.
+ * The planner tries every RRSP amount from zero up to the most you could put in, and picks the one
+ * that leaves the most after-tax income in retirement.
  */
 
-export const SavingsPlannerInputSchema = z.object({
-  year: z.coerce
-    .number()
-    .int()
-    .refine((y) => (SUPPORTED_YEARS as readonly number[]).includes(y), {
-      message: `Supported tax years: ${SUPPORTED_YEARS.join(', ')}`,
-    }),
-  province: z.enum(PROVINCE_CODES),
-  age: z.number().int().min(18).max(71),
-  /** Employment income this year, before the RRSP deduction. */
-  employmentIncome: z.number().min(0),
-  /** Pay to set aside this year (pre-tax dollars), split between the RRSP and TFSA. */
-  amount: z.number().min(0),
-  /** RRSP deduction room left this year. 0 means not entered, so no cap is applied. */
-  rrspRoom: z.number().min(0).default(0),
-  /** Yearly taxable income in retirement before these withdrawals (CPP, OAS, pensions, other RRSPs), today's dollars. */
-  retirementIncome: z.number().min(0),
-  /** Years until retirement withdrawals start. */
-  yearsToRetirement: z.number().int().min(0).max(60),
-  /** Yearly return after inflation, as a fraction (0.04 = 4%). */
-  realReturn: z.number().min(-0.05).max(0.15),
-  /** Years over which the RRSP is drawn down. */
-  withdrawalYears: z.number().int().min(1).max(40),
-  /** Age when withdrawing (used for age-tested rules). */
-  retirementAge: z.number().int().min(50).max(100).default(65),
-});
+export const SavingsPlannerInputSchema = z
+  .object({
+    year: z.coerce
+      .number()
+      .int()
+      .refine((y) => (SUPPORTED_YEARS as readonly number[]).includes(y), {
+        message: `Supported tax years: ${SUPPORTED_YEARS.join(', ')}`,
+      }),
+    province: z.enum(PROVINCE_CODES),
+    age: z.number().int().min(18).max(70),
+    /** Employment income today. Assumed to stay at this level (in today's dollars) until retirement. */
+    employmentIncome: z.number().min(0),
+    /** Take-home pay set aside every year until retirement, split between the RRSP and TFSA. */
+    yearlySavings: z.number().min(0),
+    /** RRSP room each year. 0 = 18% of income up to the yearly dollar limit. */
+    rrspRoomPerYear: z.number().min(0).default(0),
+    /** Age when withdrawals start. */
+    retirementAge: z.number().int().min(55).max(71).default(65),
+    /** Years over which both accounts are drawn down. */
+    withdrawalYears: z.number().int().min(1).max(40).default(25),
+    /** Yearly return after inflation, as a fraction (0.04 = 4%). */
+    realReturn: z.number().min(-0.05).max(0.15),
+    /** Workplace pension and other taxable retirement income, yearly, today's dollars. */
+    otherRetirementIncome: z.number().min(0).default(0),
+    /** CPP/QPP at 65, yearly. Leave out to estimate it from employment income. */
+    cppPension: z.number().min(0).optional(),
+    /** Count a full OAS pension in retirement. */
+    includeOas: z.boolean().default(true),
+  })
+  .refine((v) => v.retirementAge > v.age, { message: 'Retirement age must be after your current age', path: ['retirementAge'] });
 
 export type SavingsPlannerInput = z.input<typeof SavingsPlannerInputSchema>;
 type ParsedInput = z.infer<typeof SavingsPlannerInputSchema>;
 
-export type PlannerAccount = 'RRSP' | 'TFSA';
-
-/** One slice of the savings, with the rates that decide where it goes. */
-export type PlannerSlice = {
-  /** Dollars into the savings where the slice starts and ends. */
-  from: number;
-  to: number;
-  /** Refund plus benefits gained per dollar deducted this year. */
-  rateNow: number;
-  /** Tax plus benefits lost per dollar withdrawn in retirement. */
-  rateLater: number;
-  /** Past the RRSP room, so it can only go in the TFSA. */
-  overRoom: boolean;
-  account: PlannerAccount;
+export type Strategy = {
+  /** RRSP contribution each year (pre-tax dollars). */
+  rrspPerYear: number;
+  /** TFSA contribution each year. */
+  tfsaPerYear: number;
+  /** Refund plus benefits each year from the RRSP contribution. */
+  refundPerYear: number;
+  /** Balances when withdrawals start, today's dollars. */
+  rrspBalance: number;
+  tfsaBalance: number;
+  /** Yearly withdrawals in retirement. */
+  rrspWithdrawal: number;
+  tfsaWithdrawal: number;
+  /** Tax, clawback and lost benefits each retirement year caused by the RRSP withdrawal. */
+  taxOnWithdrawal: number;
+  /** After-tax income from these savings each retirement year. */
+  afterTaxIncome: number;
 };
 
-/** A run of neighbouring slices that go to the same account. */
-export type PlannerBand = {
-  from: number;
-  to: number;
-  account: PlannerAccount;
-  /** Dollar-weighted averages over the band. */
-  rateNow: number;
-  rateLater: number;
-  overRoom: boolean;
-};
-
-export type StrategyValue = {
-  rrsp: number;
-  tfsa: number;
-  /** After-tax value at retirement, in today's dollars. */
-  afterTaxValue: number;
+export type RetirementBaseline = {
+  cpp: number;
+  /** True when CPP/QPP was estimated rather than entered. */
+  cppEstimated: boolean;
+  oas: number;
+  other: number;
+  /** Tax minus benefits on that income alone (positive = you pay). */
+  taxOnBaseline: number;
 };
 
 export type SavingsPlan = {
-  amount: number;
-  rrspAmount: number;
-  tfsaAmount: number;
-  /** Refund plus benefits from the recommended RRSP amount this year. */
-  refundNow: number;
-  /** Growth factor (1 + return)^years. */
-  growth: number;
-  slices: PlannerSlice[];
-  bands: PlannerBand[];
-  recommended: StrategyValue;
-  allTfsa: StrategyValue;
-  allRrsp: StrategyValue;
+  yearsOfSaving: number;
+  rrspRoomPerYear: number;
+  /** Value at retirement of one dollar saved every year. */
+  accumulationFactor: number;
+  /** Yearly withdrawal per dollar of balance at retirement. */
+  payoutRate: number;
+  baseline: RetirementBaseline;
+  recommended: Strategy;
+  allTfsa: Strategy;
+  maxRrsp: Strategy;
+  /** Refund plus benefits per RRSP dollar, for the recommended amount (or the first $1,000 if none). */
+  rateNow: number;
+  /** Tax, clawback and lost benefits per RRSP dollar withdrawn, for the recommended amount (or the first $1,000 if none). */
+  rateLater: number;
+  /** After-tax retirement income for each RRSP amount tried. */
+  curve: { rrspPerYear: number; afterTaxIncome: number }[];
   notes: string[];
 };
 
-/** Slice size: about 40 slices over the amount, in whole $100s, at least $250. */
-export function sliceStep(amount: number): number {
-  return Math.max(250, Math.ceil(amount / 40 / 100) * 100);
+/**
+ * CPP/QPP pension at 65 in today's dollars, assuming a full career at current earnings: 25% of
+ * earnings up to the YMPE, plus the post-2019 enhancement in proportion to the years contributed
+ * since 2019 (or since 18, if later) out of 40.
+ */
+export function estimateCppPension(
+  cfg: TaxYearConfig,
+  input: { employmentIncome: number; age: number; year: number }
+): number {
+  const { ympe, yampe } = cfg.payroll.cpp;
+  const p = cfg.retirement.cppPension;
+  const e = input.employmentIncome;
+  const upToYmpe = Math.min(e, ympe);
+  const ympeToYampe = Math.max(0, Math.min(e, yampe) - ympe);
+  const startYear = Math.max(p.enhancementStartYear, input.year - (input.age - 18));
+  const yearAt65 = input.year + (65 - input.age);
+  const enhancedYears = Math.min(p.fullEnhancementYears, Math.max(0, yearAt65 - startYear));
+  const phaseIn = enhancedYears / p.fullEnhancementYears;
+  return round2(p.baseRate * upToYmpe + phaseIn * (p.enhancedFirstRate * upToYmpe + p.enhancedSecondRate * ympeToYampe));
 }
 
-function baseRequest(input: ParsedInput, age: number): CalculateRequest {
+function emptyRequest(input: ParsedInput, age: number): CalculateRequest {
+  const province = input.province as ProvinceCode;
   return {
     year: input.year,
-    province: input.province as ProvinceCode,
+    province,
     household: { maritalStatus: 'single', claimant: 'taxpayer' },
     taxpayer: {
       age,
-      province: input.province as ProvinceCode,
+      province,
       income: { employment: 0, other: 0, capitalGains: 0, eligibleDividends: 0 },
       deductions: {
         rrspContributions: 0,
@@ -137,129 +159,189 @@ function baseRequest(input: ParsedInput, age: number): CalculateRequest {
   };
 }
 
-/** Cash this year (refund plus benefits) after deducting `rrsp` from employment income. */
-function cashNow(input: ParsedInput, rrsp: number): number {
-  const req = baseRequest(input, input.age);
-  req.taxpayer.income.employment = input.employmentIncome;
-  req.taxpayer.deductions.rrspContributions = rrsp;
-  return householdCash(calculate(req));
+/** Value at retirement of 1 saved at the start of each of n years, growing at g. */
+export function accumulationFactor(g: number, n: number): number {
+  if (Math.abs(g) < 1e-12) return n;
+  return ((1 + g) * (Math.pow(1 + g, n) - 1)) / g;
 }
 
-/** Cash in a retirement year (minus tax, plus benefits) with `withdrawal` on top of other income. */
-function cashLater(input: ParsedInput, withdrawal: number): number {
-  const req = baseRequest(input, input.retirementAge);
-  req.taxpayer.income.other = input.retirementIncome + withdrawal;
-  req.taxpayer.benefits.cwbEligible = false;
-  return householdCash(calculate(req));
+/** Equal yearly withdrawal (at the start of each year) that empties a balance of 1 over n years while it keeps growing at g. */
+export function payoutRate(g: number, n: number): number {
+  if (Math.abs(g) < 1e-12) return 1 / n;
+  return g / ((1 + g) * (1 - Math.pow(1 + g, -n)));
 }
 
-function value(slices: PlannerSlice[], rrspAmount: number, growth: number): StrategyValue {
-  let v = 0;
-  for (const s of slices) {
-    const size = s.to - s.from;
-    v += size * growth * (1 - (s.to <= rrspAmount ? s.rateLater : s.rateNow));
-  }
-  return { rrsp: rrspAmount, tfsa: round2(slices.at(-1)?.to ?? 0) - rrspAmount, afterTaxValue: round2(v) };
-}
-
-function bandsOf(slices: PlannerSlice[]): PlannerBand[] {
-  const bands: PlannerBand[] = [];
-  for (const s of slices) {
-    const size = s.to - s.from;
-    const last = bands.at(-1);
-    if (last && last.account === s.account && last.overRoom === s.overRoom) {
-      const lastSize = last.to - last.from;
-      last.rateNow = (last.rateNow * lastSize + s.rateNow * size) / (lastSize + size);
-      last.rateLater = (last.rateLater * lastSize + s.rateLater * size) / (lastSize + size);
-      last.to = s.to;
-    } else {
-      bands.push({ from: s.from, to: s.to, account: s.account, rateNow: s.rateNow, rateLater: s.rateLater, overRoom: s.overRoom });
+function memo(fn: (x: number) => number): (x: number) => number {
+  const cache = new Map<number, number>();
+  return (x) => {
+    const key = Math.round(x * 100);
+    let v = cache.get(key);
+    if (v === undefined) {
+      v = fn(x);
+      cache.set(key, v);
     }
-  }
-  return bands.map((b) => ({ ...b, rateNow: round4(b.rateNow), rateLater: round4(b.rateLater) }));
+    return v;
+  };
 }
 
-const round4 = (n: number) => Math.round(n * 10000) / 10000;
-
-/**
- * Splits `amount` of this year's pay between an RRSP and a TFSA to leave the most after tax at
- * retirement. Dollars past the RRSP room go to the TFSA.
- */
 export function planSavings(raw: SavingsPlannerInput): SavingsPlan {
   const input = SavingsPlannerInputSchema.parse(raw);
+  const cfg = getConfig(input.year);
+  const r = cfg.retirement;
   const notes: string[] = [];
 
-  let amount = input.amount;
-  if (amount > input.employmentIncome) {
-    amount = input.employmentIncome;
-    notes.push('The amount to save is capped at your employment income.');
-  }
-  const room = input.rrspRoom > 0 ? Math.min(input.rrspRoom, amount) : amount;
-  if (input.rrspRoom === 0 && amount > 0) {
-    notes.push('No RRSP room entered, so the planner assumes all of it fits. Your room is on your latest notice of assessment.');
-  }
+  // ---- Working years: refund and take-home cost of an RRSP contribution at today's income ------
+  const cashNow = memo((rrsp) => {
+    const req = emptyRequest(input, input.age);
+    req.taxpayer.income.employment = input.employmentIncome;
+    req.taxpayer.deductions.rrspContributions = rrsp;
+    return householdCash(calculate(req));
+  });
+  const refund = (rrsp: number) => cashNow(rrsp) - cashNow(0);
+  const takeHomeCost = (rrsp: number) => rrsp - refund(rrsp);
 
-  const growth = Math.pow(1 + input.realReturn, input.yearsToRetirement);
-  // Each RRSP dollar grows by `growth` and is drawn down evenly over the withdrawal years.
-  const perYear = growth / input.withdrawalYears;
-
-  const step = sliceStep(amount);
-  const edges = new Set<number>([0, amount]);
-  for (let x = step; x < amount; x += step) edges.add(x);
-  if (room > 0 && room < amount) edges.add(room);
-  const points = [...edges].sort((a, b) => a - b);
-
-  const now = points.map((x) => cashNow(input, x));
-  // Withdrawals only matter up to the room: slices past it never go in the RRSP.
-  const later = points.map((x) => (x <= room ? cashLater(input, x * perYear) : NaN));
-
-  const slices: PlannerSlice[] = [];
-  for (let i = 0; i + 1 < points.length; i++) {
-    const from = points[i];
-    const to = points[i + 1];
-    const size = to - from;
-    const overRoom = from >= room;
-    const rateNow = (now[i + 1] - now[i]) / size;
-    const rateLater = overRoom ? 0 : (later[i] - later[i + 1]) / (size * perYear);
-    slices.push({ from, to, rateNow: round4(rateNow), rateLater: round4(rateLater), overRoom, account: 'TFSA' });
-  }
-
-  // Best RRSP amount: the prefix (within the room) with the largest total advantage. Rates aren't
-  // always monotone (benefit phase-outs), so every prefix is checked, not just the first crossover.
-  let bestEnd = 0;
-  let bestGain = 0;
-  let gain = 0;
-  for (const s of slices) {
-    if (s.overRoom) break;
-    gain += (s.rateNow - s.rateLater) * (s.to - s.from);
-    if (gain > bestGain + 1e-9) {
-      bestGain = gain;
-      bestEnd = s.to;
-    }
-  }
-  for (const s of slices) s.account = s.to <= bestEnd ? 'RRSP' : 'TFSA';
-
-  const rrspAmount = bestEnd;
-  if (input.retirementIncome < 25000 && rrspAmount > 0) {
+  const defaultRoom = Math.min(r.rrspEarnedIncomeRate * input.employmentIncome, r.rrspDollarLimit);
+  const room = round2(Math.min(input.rrspRoomPerYear > 0 ? input.rrspRoomPerYear : defaultRoom, input.employmentIncome));
+  if (input.rrspRoomPerYear === 0 && input.employmentIncome > 0) {
     notes.push(
-      'With a low retirement income, RRSP withdrawals can cut the Guaranteed Income Supplement, which this planner does not model. A TFSA may do better than shown.'
+      `RRSP room is taken as 18% of your income up to the ${input.year} limit, about $${Math.round(room).toLocaleString('en-CA')} a year. A workplace pension lowers it; your notice of assessment has your figure.`
     );
   }
-  notes.push(
-    'Retirement-only rules (OAS and its clawback, the GIS, the age amount and the pension income amount) are not modelled. Rates use this year’s rules in today’s dollars.'
-  );
+
+  // Most RRSP a year: the contribution whose take-home cost uses all the savings, capped by room.
+  let maxRrsp = room;
+  if (takeHomeCost(room) > input.yearlySavings) {
+    let lo = 0;
+    let hi = room;
+    for (let i = 0; i < 40 && hi - lo > 0.5; i++) {
+      const mid = (lo + hi) / 2;
+      if (takeHomeCost(mid) <= input.yearlySavings) lo = mid;
+      else hi = mid;
+    }
+    maxRrsp = Math.floor(lo);
+  }
+
+  const yearsOfSaving = input.retirementAge - input.age;
+  const accum = accumulationFactor(input.realReturn, yearsOfSaving);
+  const payout = payoutRate(input.realReturn, input.withdrawalYears);
+
+  // ---- Retirement: income from CPP/QPP, OAS and pensions, plus the RRSP withdrawal --------------
+  const cppEstimated = input.cppPension === undefined;
+  const cpp = cppEstimated ? estimateCppPension(cfg, input) : (input.cppPension as number);
+  const oas = input.includeOas ? r.oas.annualMax : 0;
+  const other = input.otherRetirementIncome;
+  const retiredAge = Math.max(65, input.retirementAge);
+  const abatement = input.province === 'QC' ? cfg.federal.quebecAbatement : 0;
+
+  /** Benefits minus tax in a retirement year with `withdrawal` from the RRSP on top of other income. */
+  const cashLater = memo((withdrawal) => {
+    const net = cpp + oas + other + withdrawal;
+    const req = emptyRequest(input, retiredAge);
+    req.taxpayer.income.other = net;
+    req.taxpayer.benefits.cwbEligible = false;
+    const res: CalculateResponse = calculate(req);
+    // Federal credits for 65+ that the estimator's engine doesn't apply: the age amount (reduced by
+    // 15% of net income over the threshold) and the pension income amount (RRIF withdrawals and
+    // workplace pensions). Both are non-refundable, so they can't cut federal tax below zero.
+    const ageAmount = Math.max(0, r.ageAmount.max - r.ageAmount.rate * Math.max(0, net - r.ageAmount.threshold));
+    const pensionAmount = Math.min(r.pensionIncomeAmount, withdrawal + other);
+    const credit = cfg.federal.lowestRate * (ageAmount + pensionAmount);
+    const fedAfter = res.taxpayer.federal.taxAfterCredits;
+    const usable = Math.min(credit, fedAfter / (1 - abatement)) * (1 - abatement);
+    const oasClawback = Math.min(oas, r.oas.recoveryRate * Math.max(0, net - r.oas.recoveryThreshold));
+    return householdCash(res) + usable - oasClawback;
+  });
+  const baselineCash = cashLater(0);
+
+  const strategy = (rrspPerYear: number): Strategy => {
+    const tfsaPerYear = Math.max(0, input.yearlySavings - takeHomeCost(rrspPerYear));
+    const rrspBalance = rrspPerYear * accum;
+    const tfsaBalance = tfsaPerYear * accum;
+    const rrspWithdrawal = rrspBalance * payout;
+    const tfsaWithdrawal = tfsaBalance * payout;
+    const taxOnWithdrawal = baselineCash - cashLater(rrspWithdrawal);
+    return {
+      rrspPerYear: round2(rrspPerYear),
+      tfsaPerYear: round2(tfsaPerYear),
+      refundPerYear: round2(refund(rrspPerYear)),
+      rrspBalance: round2(rrspBalance),
+      tfsaBalance: round2(tfsaBalance),
+      rrspWithdrawal: round2(rrspWithdrawal),
+      tfsaWithdrawal: round2(tfsaWithdrawal),
+      taxOnWithdrawal: round2(taxOnWithdrawal),
+      afterTaxIncome: round2(rrspWithdrawal - taxOnWithdrawal + tfsaWithdrawal),
+    };
+  };
+
+  // ---- Search every RRSP amount from 0 to the most possible -------------------------------------
+  const POINTS = 40;
+  const tried = new Map<number, Strategy>();
+  const tryAt = (x: number): Strategy => {
+    const key = Math.round(Math.min(maxRrsp, Math.max(0, x)));
+    let s = tried.get(key);
+    if (!s) {
+      s = strategy(key);
+      tried.set(key, s);
+    }
+    return s;
+  };
+  for (let i = 0; i <= POINTS; i++) tryAt((maxRrsp * i) / POINTS);
+  const bestOf = () =>
+    [...tried.values()].reduce((best, s) => (s.afterTaxIncome > best.afterTaxIncome + 0.005 ? s : best));
+  let best = bestOf();
+  const step = maxRrsp / POINTS;
+  for (let i = -8; i <= 8; i++) tryAt(best.rrspPerYear + (step * i) / 8);
+  best = bestOf();
+
+  const allTfsa = tryAt(0);
+  const max = tryAt(maxRrsp);
+  // Prefer the simpler plan when a split gains less than $1 a year.
+  if (best.afterTaxIncome - allTfsa.afterTaxIncome < 1) best = allTfsa;
+  else if (best.afterTaxIncome - max.afterTaxIncome < 1) best = max;
+
+  const firstSlice = Math.max(1, Math.min(1000, maxRrsp));
+  const rateNow = best.rrspPerYear > 0 ? best.refundPerYear / best.rrspPerYear : refund(firstSlice) / firstSlice;
+  const firstWithdrawal = firstSlice * accum * payout;
+  const rateLater =
+    best.rrspWithdrawal > 0
+      ? best.taxOnWithdrawal / best.rrspWithdrawal
+      : (baselineCash - cashLater(firstWithdrawal)) / firstWithdrawal;
+
+  // ---- Notes -------------------------------------------------------------------------------------
+  if (best.tfsaPerYear > r.tfsaAnnualLimit) {
+    notes.push(
+      `This puts more than the $${r.tfsaAnnualLimit.toLocaleString('en-CA')} yearly TFSA limit in your TFSA. That works only with unused room carried forward; beyond it the money would go in a taxable account, which isn't modelled.`
+    );
+  }
+  if (input.retirementAge < 65) {
+    notes.push('Withdrawals before 65 are taxed here as if CPP and OAS had already started, which overstates your income in those years.');
+  }
+  if (cpp + oas + other < 25000) {
+    notes.push(
+      'With a low retirement income you may get the Guaranteed Income Supplement, which RRSP withdrawals reduce. It is not modelled, so a TFSA likely does better than shown.'
+    );
+  }
+  if (cppEstimated) {
+    notes.push('CPP is estimated from your current earnings, assuming a full career at that level and payments from 65. My Service Canada Account has your own estimate.');
+  }
+  notes.push('Federal age and pension credits and the OAS clawback are included; provincial age and pension credits, a spouse and pension splitting are not.');
+
+  const curve = [...tried.values()]
+    .sort((a, b) => a.rrspPerYear - b.rrspPerYear)
+    .map((s) => ({ rrspPerYear: s.rrspPerYear, afterTaxIncome: s.afterTaxIncome }));
 
   return {
-    amount,
-    rrspAmount,
-    tfsaAmount: round2(amount - rrspAmount),
-    refundNow: round2(now[points.indexOf(rrspAmount)] - now[0]),
-    growth: round4(growth),
-    slices,
-    bands: bandsOf(slices),
-    recommended: value(slices, rrspAmount, growth),
-    allTfsa: value(slices, 0, growth),
-    allRrsp: value(slices, room, growth),
+    yearsOfSaving,
+    rrspRoomPerYear: room,
+    accumulationFactor: Math.round(accum * 10000) / 10000,
+    payoutRate: Math.round(payout * 1e6) / 1e6,
+    baseline: { cpp, cppEstimated, oas, other, taxOnBaseline: round2(-baselineCash) },
+    recommended: best,
+    allTfsa,
+    maxRrsp: max,
+    rateNow: Math.round(rateNow * 10000) / 10000,
+    rateLater: Math.round(rateLater * 10000) / 10000,
+    curve,
     notes,
   };
 }

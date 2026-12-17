@@ -44,6 +44,9 @@ is April 30, 2027.
 - **Each province/territory**: brackets, credit rate, BPA, spouse amount and threshold, disability amount,
   donation rates, dividend tax credit rate, surtax (ON), health premium (ON), low-income tax reduction, benefits.
 - **Quebec**: living-alone amount, deduction for workers, work premium, solidarity credit, family allowance.
+- **Retirement** (RRSP vs TFSA planner only): federal age amount and threshold, OAS maximum (ages 65 to 74,
+  October to December quarter × 12) and recovery threshold, RRSP dollar limit, TFSA limit. CPP rates and the
+  pension income amount rarely change.
 
 Good sources: CRA "Indexation adjustment for personal income tax and benefit amounts", CRA payroll
 deductions formulas (T4127), KPMG and RCGT annual tax tables, TaxTips.ca, and each province's finance site.

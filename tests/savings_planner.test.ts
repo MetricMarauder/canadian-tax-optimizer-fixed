@@ -1,123 +1,171 @@
 import { describe, it, expect } from 'vitest';
-import { planSavings, sliceStep, type SavingsPlannerInput } from '@/lib/tax/savingsPlanner';
+import {
+  accumulationFactor,
+  estimateCppPension,
+  payoutRate,
+  planSavings,
+  type SavingsPlannerInput,
+} from '@/lib/tax/savingsPlanner';
+import { getConfig } from '@/lib/tax/config';
 
 const base: SavingsPlannerInput = {
   year: 2025,
   province: 'ON',
-  age: 40,
+  age: 35,
   employmentIncome: 80000,
-  amount: 10000,
-  rrspRoom: 0,
-  retirementIncome: 40000,
-  yearsToRetirement: 0,
-  realReturn: 0,
-  withdrawalYears: 1,
+  yearlySavings: 10000,
+  retirementAge: 65,
+  withdrawalYears: 25,
+  realReturn: 0.04,
 };
 
-describe('RRSP vs TFSA planner', () => {
-  it('uses the estimator’s marginal rates for each slice', () => {
-    const plan = planSavings(base);
-    const first = plan.slices[0];
-    // $80k in Ontario: 20.5% federal + 9.15% Ontario.
-    expect(first.rateNow).toBeCloseTo(0.2965, 3);
-    // $40k of retirement income in Ontario: 14.5% federal (2025 blended) + 5.05% Ontario.
-    expect(first.rateLater).toBeCloseTo(0.1955, 3);
-    expect(first.account).toBe('RRSP');
+describe('RRSP vs TFSA planner: projection math', () => {
+  it('grows a yearly saving to retirement', () => {
+    expect(accumulationFactor(0, 30)).toBe(30);
+    // Saved at the start of each year: 1.04 × (1.04^30 − 1) / 0.04.
+    expect(accumulationFactor(0.04, 30)).toBeCloseTo(58.3283, 3);
   });
 
-  it('puts everything in the RRSP when the rate now is clearly higher', () => {
-    const plan = planSavings({ ...base, employmentIncome: 160000, retirementIncome: 35000, withdrawalYears: 20 });
-    expect(plan.rrspAmount).toBe(10000);
-    expect(plan.tfsaAmount).toBe(0);
-    expect(plan.bands).toHaveLength(1);
-    expect(plan.bands[0].account).toBe('RRSP');
-    expect(plan.refundNow).toBeGreaterThan(4000);
+  it('keeps the balance growing while it is drawn down', () => {
+    expect(payoutRate(0, 25)).toBeCloseTo(0.04, 10);
+    const p = payoutRate(0.04, 25);
+    // More than 1/25 a year, because the rest keeps earning 4%.
+    expect(p).toBeCloseTo(0.061548, 5);
+    // Withdrawing p at the start of each year empties exactly 1.
+    let balance = 1;
+    for (let i = 0; i < 25; i++) balance = (balance - p) * 1.04;
+    expect(Math.abs(balance)).toBeLessThan(1e-9);
   });
 
-  it('puts everything in the TFSA when the rate later is higher', () => {
-    const plan = planSavings({ ...base, employmentIncome: 45000, amount: 5000, retirementIncome: 120000 });
-    expect(plan.rrspAmount).toBe(0);
-    expect(plan.tfsaAmount).toBe(5000);
-    expect(plan.slices.every((s) => s.account === 'TFSA')).toBe(true);
-    expect(plan.refundNow).toBe(0);
+  it('estimates CPP from current earnings, with the enhancement phased in from 2019', () => {
+    const cfg = getConfig(2025);
+    // 35 in 2025: 36 enhanced years by 65, so 90% of the enhancement.
+    // 25% × 71,300 + 0.9 × (8.33% × 71,300 + 33.33% × (80,000 − 71,300)).
+    expect(estimateCppPension(cfg, { employmentIncome: 80000, age: 35, year: 2025 })).toBeCloseTo(25780.1, 1);
+    // 64 in 2025: only 7 enhanced years. Earnings above the YAMPE don't count.
+    const older = estimateCppPension(cfg, { employmentIncome: 200000, age: 64, year: 2025 });
+    expect(older).toBeCloseTo(0.25 * 71300 + (7 / 40) * (0.0833 * 71300 + 0.3333 * 9900), 1);
+    // Half the YMPE earns half the pension.
+    expect(estimateCppPension(cfg, { employmentIncome: 35650, age: 64, year: 2025 })).toBeCloseTo(
+      0.25 * 35650 + (7 / 40) * 0.0833 * 35650,
+      1
+    );
   });
+});
 
-  it('splits at the crossover when a big contribution drops income into a lower bracket', () => {
-    // Deducting $60k from $110k drops income through the 29.65% band into the 20.05% band, while
-    // withdrawing it in one year on top of $40k pushes into higher bands.
-    const plan = planSavings({ ...base, employmentIncome: 110000, amount: 60000, retirementIncome: 40000 });
-    expect(plan.rrspAmount).toBeGreaterThan(0);
-    expect(plan.rrspAmount).toBeLessThan(60000);
-    expect(plan.bands[0].account).toBe('RRSP');
-    expect(plan.bands.at(-1)!.account).toBe('TFSA');
-  });
-
-  it('caps the RRSP at the room entered and sends the rest to the TFSA', () => {
-    const plan = planSavings({ ...base, employmentIncome: 150000, amount: 20000, rrspRoom: 7000, retirementIncome: 30000, withdrawalYears: 25 });
-    expect(plan.rrspAmount).toBe(7000);
-    expect(plan.tfsaAmount).toBe(13000);
-    const over = plan.slices.filter((s) => s.overRoom);
-    expect(over.length).toBeGreaterThan(0);
-    expect(over.every((s) => s.from >= 7000 && s.account === 'TFSA')).toBe(true);
-    expect(plan.allRrsp.rrsp).toBe(7000);
-  });
-
-  it('never does worse than all-RRSP or all-TFSA', () => {
-    for (const employmentIncome of [30000, 60000, 95000, 140000]) {
-      for (const retirementIncome of [20000, 50000, 90000]) {
-        const plan = planSavings({ ...base, employmentIncome, retirementIncome, amount: 15000, withdrawalYears: 10 });
-        expect(plan.recommended.afterTaxValue).toBeGreaterThanOrEqual(plan.allTfsa.afterTaxValue - 0.01);
-        expect(plan.recommended.afterTaxValue).toBeGreaterThanOrEqual(plan.allRrsp.afterTaxValue - 0.01);
+describe('RRSP vs TFSA planner: recommendations', () => {
+  it('spends exactly the yearly take-home savings: RRSP minus its refund, plus the TFSA', () => {
+    for (const employmentIncome of [40000, 80000, 150000]) {
+      const plan = planSavings({ ...base, employmentIncome });
+      for (const s of [plan.recommended, plan.allTfsa, plan.maxRrsp]) {
+        expect(s.rrspPerYear - s.refundPerYear + s.tfsaPerYear).toBeCloseTo(10000, 0);
       }
     }
   });
 
-  it('grows both accounts by the same factor, so growth alone does not change the pick when spread out', () => {
-    const flat = planSavings({ ...base, employmentIncome: 120000, retirementIncome: 30000, withdrawalYears: 25 });
-    const grown = planSavings({ ...base, employmentIncome: 120000, retirementIncome: 30000, withdrawalYears: 25, yearsToRetirement: 20, realReturn: 0.03 });
-    expect(grown.growth).toBeCloseTo(Math.pow(1.03, 20), 3);
-    expect(grown.rrspAmount).toBe(flat.rrspAmount);
-    expect(grown.allTfsa.afterTaxValue).toBeCloseTo(flat.allTfsa.afterTaxValue * grown.growth, -1);
+  it('projects both balances from yearly savings at today’s income', () => {
+    const plan = planSavings(base);
+    expect(plan.yearsOfSaving).toBe(30);
+    expect(plan.allTfsa.tfsaBalance).toBeCloseTo(10000 * accumulationFactor(0.04, 30), 0);
+    expect(plan.allTfsa.tfsaWithdrawal).toBeCloseTo(plan.allTfsa.tfsaBalance * payoutRate(0.04, 25), 0);
+    // All in the TFSA: nothing taxed on the way out.
+    expect(plan.allTfsa.afterTaxIncome).toBeCloseTo(plan.allTfsa.tfsaWithdrawal, 2);
   });
 
-  it('counts benefit changes, not only tax, in the rate now', () => {
-    // At $52k in Ontario the tax-only rate is 19.55% (14.5% federal + 5.05% Ontario), but income-tested
-    // benefits are phasing out, so an RRSP deduction also raises them and the rate now is higher.
-    const plan = planSavings({ ...base, employmentIncome: 52000, amount: 2000 });
-    expect(plan.slices[0].rateNow).toBeGreaterThan(0.21);
+  it('never does worse than all-TFSA or the most RRSP', () => {
+    for (const employmentIncome of [30000, 60000, 95000, 140000]) {
+      for (const otherRetirementIncome of [0, 30000, 70000]) {
+        const plan = planSavings({ ...base, employmentIncome, otherRetirementIncome, yearlySavings: 12000 });
+        expect(plan.recommended.afterTaxIncome).toBeGreaterThanOrEqual(plan.allTfsa.afterTaxIncome - 0.01);
+        expect(plan.recommended.afterTaxIncome).toBeGreaterThanOrEqual(plan.maxRrsp.afterTaxIncome - 0.01);
+      }
+    }
+  });
+
+  it('uses current income: a higher income makes the RRSP worth more now', () => {
+    const lower = planSavings({ ...base, employmentIncome: 60000 });
+    const higher = planSavings({ ...base, employmentIncome: 130000 });
+    expect(higher.rateNow).toBeGreaterThan(lower.rateNow);
+    expect(higher.recommended.rrspPerYear).toBeGreaterThan(lower.recommended.rrspPerYear);
+  });
+
+  it('uses retirement income: a big workplace pension pushes savings to the TFSA', () => {
+    const noPension = planSavings({ ...base, employmentIncome: 120000, yearlySavings: 20000 });
+    const pension = planSavings({ ...base, employmentIncome: 120000, yearlySavings: 20000, otherRetirementIncome: 70000 });
+    expect(pension.rateLater).toBeGreaterThan(noPension.rateLater);
+    expect(pension.recommended.rrspPerYear).toBeLessThan(noPension.recommended.rrspPerYear);
+  });
+
+  it('taxes RRSP withdrawals on top of CPP and OAS, not from zero', () => {
+    const plan = planSavings(base);
+    expect(plan.baseline.cpp).toBeCloseTo(25780.1, 1);
+    expect(plan.baseline.oas).toBeCloseTo(8881.08, 2);
+    // Withdrawals stacked on ~$35k of CPP and OAS are taxed well above the lowest bracket.
+    expect(plan.maxRrsp.taxOnWithdrawal / plan.maxRrsp.rrspWithdrawal).toBeGreaterThan(0.25);
+    // With no CPP, OAS or pension the same withdrawals are taxed less.
+    const bare = planSavings({ ...base, cppPension: 0, includeOas: false });
+    expect(bare.maxRrsp.rrspWithdrawal).toBeCloseTo(plan.maxRrsp.rrspWithdrawal, 2);
+    expect(bare.maxRrsp.taxOnWithdrawal).toBeLessThan(plan.maxRrsp.taxOnWithdrawal);
+  });
+
+  it('counts the OAS clawback on large withdrawals', () => {
+    const input = { ...base, employmentIncome: 150000, yearlySavings: 25000, otherRetirementIncome: 60000 };
+    const withOas = planSavings(input);
+    const withoutOas = planSavings({ ...input, includeOas: false });
+    // Same withdrawals; with OAS, part of each dollar above the threshold is clawed back.
+    expect(withOas.maxRrsp.rrspWithdrawal).toBeCloseTo(withoutOas.maxRrsp.rrspWithdrawal, 2);
+    expect(withOas.maxRrsp.taxOnWithdrawal).toBeGreaterThan(withoutOas.maxRrsp.taxOnWithdrawal + 5000);
+  });
+
+  it('applies the federal age amount in retirement', () => {
+    // $17k of CPP plus OAS: the age amount wipes out most federal tax.
+    const plan = planSavings({ ...base, cppPension: 17000 });
+    expect(plan.baseline.taxOnBaseline).toBeLessThan(1500);
+  });
+
+  it('caps the RRSP at the yearly room', () => {
+    const defaultRoom = planSavings({ ...base, employmentIncome: 250000, yearlySavings: 60000 });
+    expect(defaultRoom.rrspRoomPerYear).toBe(32490);
+    expect(defaultRoom.maxRrsp.rrspPerYear).toBeLessThanOrEqual(32490);
+    const entered = planSavings({ ...base, employmentIncome: 150000, yearlySavings: 25000, rrspRoomPerYear: 5000 });
+    expect(entered.rrspRoomPerYear).toBe(5000);
+    expect(entered.maxRrsp.rrspPerYear).toBe(5000);
+    expect(entered.recommended.rrspPerYear).toBeLessThanOrEqual(5000);
+  });
+
+  it('adds notes for the TFSA limit, low retirement income and early retirement', () => {
+    const big = planSavings({ ...base, employmentIncome: 150000, yearlySavings: 40000, otherRetirementIncome: 60000 });
+    expect(big.notes.some((n) => n.includes('TFSA limit'))).toBe(true);
+    const low = planSavings({ ...base, employmentIncome: 30000, yearlySavings: 2000, includeOas: false });
+    expect(low.notes.some((n) => n.includes('Guaranteed Income Supplement'))).toBe(true);
+    const early = planSavings({ ...base, retirementAge: 60 });
+    expect(early.notes.some((n) => n.includes('before 65'))).toBe(true);
   });
 
   it('works in every province for both years', () => {
     for (const province of ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'] as const) {
       for (const year of [2025, 2026]) {
-        const plan = planSavings({ ...base, province, year, withdrawalYears: 20 });
-        expect(plan.rrspAmount + plan.tfsaAmount).toBeCloseTo(10000, 2);
-        for (const s of plan.slices) {
-          expect(s.rateNow).toBeGreaterThan(0.1);
-          expect(s.rateNow).toBeLessThan(0.6);
-        }
+        const plan = planSavings({ ...base, province, year });
+        const s = plan.recommended;
+        expect(s.rrspPerYear - s.refundPerYear + s.tfsaPerYear).toBeCloseTo(10000, 0);
+        expect(plan.rateNow).toBeGreaterThan(0.15);
+        expect(plan.rateNow).toBeLessThan(0.6);
+        expect(plan.rateLater).toBeGreaterThan(0.1);
+        expect(plan.rateLater).toBeLessThan(0.7);
       }
     }
   });
 
-  it('handles nothing to save, and caps the amount at income', () => {
-    const none = planSavings({ ...base, amount: 0 });
-    expect(none.slices).toHaveLength(0);
-    expect(none.rrspAmount).toBe(0);
-    const capped = planSavings({ ...base, employmentIncome: 5000, amount: 9000 });
-    expect(capped.amount).toBe(5000);
-    expect(capped.notes.some((n) => n.includes('capped'))).toBe(true);
+  it('handles nothing to save', () => {
+    const plan = planSavings({ ...base, yearlySavings: 0 });
+    expect(plan.recommended.rrspPerYear).toBe(0);
+    expect(plan.recommended.afterTaxIncome).toBe(0);
   });
 
   it('rejects bad input', () => {
-    expect(() => planSavings({ ...base, amount: -1 })).toThrow();
+    expect(() => planSavings({ ...base, yearlySavings: -1 })).toThrow();
     expect(() => planSavings({ ...base, year: 2019 })).toThrow();
+    expect(() => planSavings({ ...base, retirementAge: 35 })).toThrow();
     expect(() => planSavings({ ...base, province: 'XX' as never })).toThrow();
-  });
-
-  it('sizes slices at about 40 per amount, at least $250', () => {
-    expect(sliceStep(5000)).toBe(250);
-    expect(sliceStep(40000)).toBe(1000);
-    expect(sliceStep(100000)).toBe(2500);
   });
 });

@@ -174,6 +174,22 @@ export type TaxYearConfig = {
     childCareEarnedIncomeFraction: number;
   };
   provinces: Record<ProvinceCode, ProvinceConfig>;
+  /** Retirement figures used by the RRSP vs TFSA planner. */
+  retirement: {
+    ageAmount: { max: number; threshold: number; rate: number };
+    pensionIncomeAmount: number;
+    oas: { annualMax: number; recoveryThreshold: number; recoveryRate: number };
+    cppPension: {
+      baseRate: number;
+      enhancedFirstRate: number;
+      enhancedSecondRate: number;
+      enhancementStartYear: number;
+      fullEnhancementYears: number;
+    };
+    rrspEarnedIncomeRate: number;
+    rrspDollarLimit: number;
+    tfsaAnnualLimit: number;
+  };
 };
 
 const CONFIGS: Record<TaxYear, TaxYearConfig> = {

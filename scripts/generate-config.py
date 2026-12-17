@@ -341,6 +341,25 @@ def config_2025():
         "deductions": {"childCareCaps": {"under7": 8000, "age7to16": 5000, "dtcEligible": 11000},
                        "childCareEarnedIncomeFraction": 0.6666666667},
         "provinces": provinces,
+        # Used by the RRSP vs TFSA planner to project retirement income (today's dollars).
+        "retirement": {
+            # CRA indexation table: federal age amount and its net income threshold.
+            "ageAmount": {"max": 9028, "threshold": 45522, "rate": 0.15},
+            # Federal pension income amount (not indexed).
+            "pensionIncomeAmount": 2000,
+            # OAS, ages 65 to 74: October to December 2025 maximum ($740.09/month) × 12, and the 2025
+            # recovery tax (clawback) threshold.
+            "oas": {"annualMax": 8881.08, "recoveryThreshold": 93454, "recoveryRate": 0.15},
+            # CPP/QPP retirement pension at 65 as a share of earnings: 25% of earnings up to the YMPE,
+            # plus the enhancement (8.33% up to the YMPE and 33.33% between the YMPE and YAMPE) earned
+            # from 2019 and fully phased in after 40 years of contributions.
+            "cppPension": {"baseRate": 0.25, "enhancedFirstRate": 0.0833, "enhancedSecondRate": 0.3333,
+                           "enhancementStartYear": 2019, "fullEnhancementYears": 40},
+            # RRSP room: 18% of earned income up to the yearly dollar limit. TFSA yearly dollar limit.
+            "rrspEarnedIncomeRate": 0.18,
+            "rrspDollarLimit": 32490,
+            "tfsaAnnualLimit": 7000,
+        },
     }
 
 
@@ -362,6 +381,14 @@ def config_2026():
         "donationCredit": {"first200Rate": 0.14, "over200Rate": 0.29, "over200TopRate": 0.33,
                            "topRateIncomeThreshold": 258482},
     })
+    c["retirement"] = {
+        **c["retirement"],
+        "ageAmount": {"max": 9208, "threshold": 46432, "rate": 0.15},
+        # October to December 2026 maximum ($762.50/month) × 12, and the 2026 recovery threshold.
+        "oas": {"annualMax": 9150, "recoveryThreshold": 95323, "recoveryRate": 0.15},
+        "rrspDollarLimit": 33810,
+        "tfsaAnnualLimit": 7000,
+    }
     c["payroll"] = {
         "cpp": {"ympe": 74600, "yampe": 85000, "basicExemption": 3500, "baseRate": 0.0495,
                 "firstEnhancedRate": 0.01, "cpp2Rate": 0.04},
