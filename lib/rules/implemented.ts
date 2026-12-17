@@ -131,15 +131,27 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
   'canada workers benefit': (ctx) => {
     const claimBasic = ctx.benefits.cwbClaimBasic ?? ctx.benefits.cwbEligible;
     const claimDisability = ctx.benefits.cwbClaimDisability ?? ctx.benefits.cwbDisabilityEligible;
+    const notApplied = (reason: string): RuleResult => ({
+      applied: false,
+      amount: 0,
+      reason,
+      prong: 'C',
+      kind: 'refundableCreditOrBenefit',
+    });
+    if (!ctx.benefits.cwbEligible && !ctx.benefits.cwbDisabilityEligible) {
+      return notApplied('Not counted, because the “Can get the Canada Workers Benefit” box is off.');
+    }
     if (!claimBasic && !claimDisability) {
-      return { applied: false, amount: 0, reason: 'CWB not selected / not eligible.', prong: 'C', kind: 'refundableCreditOrBenefit' };
+      return notApplied('Claimed on your spouse’s return instead, since only one of you can claim it.');
     }
 
     const cfg = ctx.config.benefits.cwb;
     const isFamily = ctx.maritalStatus !== 'single';
     const hasChildren = estimateChildrenCount(ctx) > 0;
     if (ctx.age < cfg.minimumAge && !isFamily && !hasChildren) {
-      return { applied: false, amount: 0, reason: `CWB requires age ${cfg.minimumAge}+ (or a spouse/eligible dependant).`, prong: 'C', kind: 'refundableCreditOrBenefit' };
+      return notApplied(
+        `You need to be ${cfg.minimumAge} or older on December 31, or live with a spouse, common-law partner or eligible dependant.`
+      );
     }
     const ani = estimateAdjustedFamilyNetIncome(ctx);
     // Working income: employment income (self-employment is not modelled). For couples, the CWB
@@ -172,10 +184,23 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     }
 
     const total = round2(base + disability);
+    const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
+    const whose = isFamily ? 'family ' : '';
+    let reasonNo = 'Not payable with these amounts.';
+    if (ctx.benefits.cwbEligible && claimBasic) {
+      const end = isFamily ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
+      if (workingIncome <= cfg.workingIncomeBase) {
+        reasonNo = `It needs more than ${dollars(cfg.workingIncomeBase)} of ${whose}working income (employment income here), and this return has ${dollars(workingIncome)}.`;
+      } else if (ani >= end) {
+        reasonNo = `Adjusted ${whose}net income of ${dollars(ani)} is above the ${dollars(end)} limit for ${isFamily ? 'a family' : 'a single person'}, so it is fully phased out.`;
+      }
+    } else if (ctx.benefits.cwbDisabilityEligible && !ctx.credits.hasDisabilityDTC) {
+      reasonNo = 'The disability supplement needs the disability tax credit, and that box is off.';
+    }
     return applied(
       total,
-      `CWB estimated from CRA thresholds (working income $${round2(workingIncome)}; base $${round2(base)} + disability $${round2(disability)}).`,
-      'CWB not payable at this income / inputs.',
+      `Estimated from ${dollars(workingIncome)} of ${whose}working income and ${dollars(ani)} of adjusted ${whose}net income: basic amount ${dollars(base)}${disability > 0 ? ` plus disability supplement ${dollars(disability)}` : ''}.`,
+      reasonNo,
       'C',
       'refundableCreditOrBenefit'
     );
