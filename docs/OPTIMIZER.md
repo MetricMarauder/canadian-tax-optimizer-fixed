@@ -1,0 +1,103 @@
+# Contribution plan (command line)
+
+The website suggests how much more to put in an FHSA or RRSP and who should deduct it
+(`lib/tax/contributionAdvice.ts`). The command-line tools run that same advice and add:
+
+- **Selling at a loss**: realizing capital losses in non-registered accounts to offset this year's
+  capital gains. It needs no cash, so it's done first.
+- **For every step**: the deadline, what happens to the money and what to watch, and what the step
+  costs after the refund and benefits come back.
+- **Batch tools**: `scenarios` (your own what-ifs side by side) and `library` (a grid of household
+  types, incomes, provinces and budgets).
+
+```bash
+npm run optimize -- examples/plan-single.json
+npm run optimize -- examples/plan-couple.json
+npm run optimize -- my-return.json --budget 10000
+npm run optimize -- my-return.json --json > result.json
+```
+
+## Input
+
+A normal `calculate()` request (see `lib/api/schema.ts`), the same fields as the web form:
+
+| Field | Meaning |
+|---|---|
+| `household.savingsBudget` | Most new cash to put in RRSPs and FHSAs. 0 = no limit. `--budget` overrides it. |
+| `deductions.rrspDeductionLimit` | RRSP room. If 0, it's estimated at 18% of employment income (with a note). |
+| `deductions.fhsaEligible` | Has an FHSA or can open one. FHSA room assumes this year's $8,000. |
+
+plus an optional `plan` block for what the form doesn't collect:
+
+```json
+"plan": { "unrealizedCapitalLosses": { "taxpayer": 4000, "spouse": 0 } }
+```
+
+## How it decides
+
+1. **Selling at a loss**, per person, when they have both losses and gains: the amount (up to the
+   smaller of the two) that brings back the most refund plus benefits, found by a scan and a finer
+   search.
+2. **FHSA and RRSP**: `adviseContributions`, exactly as on the website. It adds money in steps, each
+   to the person whose next dollar brings back the most; within a person the FHSA goes first. It
+   stops when room or the budget runs out, or when the next dollar would bring back less than the
+   lowest tax rate (better carried forward to a higher-income year).
+3. **Donations** are never suggested as a way to save tax; a note mentions them once all room is used.
+
+Back-to-back advice tiers for the same person and account are shown as one step (`advice.tiers` in
+the `--json` output keeps the detail). When a tier holds both FHSA and RRSP money, its cash back is
+split between them by amount: it's one deduction at one rate.
+
+## Output
+
+- **Steps**, in the order chosen: amount, what comes back (refund plus benefits paid separately),
+  cents per dollar, **cost after refund** (cash in minus what comes back; negative means you come
+  out ahead), and the **deadline** (`PASSED` once it's gone):
+  - FHSA: December 31 of the tax year.
+  - RRSP: the 60th day of the next year, moved to Monday if it falls on a weekend.
+  - Selling at a loss: the trade date, one business day before the last business day of the year,
+    so the trade settles in the year (T+1).
+- **What to watch** for each kind of step (RRSP tax is deferred, FHSA rules, the superficial loss rule).
+- **Notes** from the advice (estimated room, budget, where it stopped).
+
+## Scenarios
+
+`npm run scenarios` runs every scenario in `private/me.json` (or a file you pass) at each budget and
+prints a comparison table:
+
+```json
+{
+  "base": { "...calculate request...": "", "plan": { "unrealizedCapitalLosses": { "taxpayer": 4000 } } },
+  "budgets": [5000, 0],
+  "scenarios": [{ "name": "as is", "patch": {} }, { "name": "no FHSA", "patch": { "taxpayer": { "deductions": { "fhsaEligible": false } } } }]
+}
+```
+
+A scenario's `patch` is deep-merged into `base` (objects merge, numbers and arrays replace).
+`--save` writes `results/<date>/` next to the file: `summary.md`, and for each run the report (`.md`)
+and the exact inputs and plan (`.json`). `private/` is git-ignored, so personal figures never get
+committed.
+
+## Scenario library
+
+`npm run library` runs the plan over household archetypes (single renter, first-time buyer, single
+parent, student, investor, retiree, three kinds of couple) × incomes ($30k–$250k) × all 13 provinces
+and territories × budgets ($5k, $10k, $25k, no limit), on 4 parallel workers, and prints the summary.
+`--save` writes `private/library/<date>/`: `summary.md`, `all-runs.csv` and `runs/`.
+
+Flags: `--provinces ON,BC`, `--incomes 50000,100000`, `--budgets 5000,0`, `--workers N`, `--out DIR`.
+If it's interrupted, rerun the same command: finished households are kept.
+
+Archetype assumptions: RRSP room = 18% of employment income capped at the 2026 limit ($33,810);
+tax withheld = tax payable, so refunds come from the plan; renters pay 30% of income in rent (max $24k).
+
+## What it doesn't do
+
+- Every step that needs cash brings back less than $1 per $1 this year. RRSP refunds are a deferral:
+  withdrawals are taxed later.
+- Doesn't model RRSP deduction carry-forward, capital-loss carry-back or carry-forward, unused FHSA
+  room from last year, or future years.
+- Deadlines ignore statutory holidays. Confirm RRSP and FHSA room in CRA My Account.
+- An estimate for planning, not tax advice.
+
+Code: `lib/advice/` (`plan.ts`, `deadlines.ts`, `report.ts`). Tests: `tests/advice_plan.test.ts`.

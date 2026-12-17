@@ -1,0 +1,71 @@
+{
+  "year": 2026,
+  "province": "ON",
+  "household": {
+    "maritalStatus": "married",
+    "rentPaid": 24000,
+    "savingsBudget": 15000
+  },
+  "taxpayer": {
+    "age": 38,
+    "income": {
+      "employment": 120000,
+      "other": 0,
+      "capitalGains": 0,
+      "eligibleDividends": 0
+    },
+    "deductions": {
+      "rrspContributions": 0,
+      "rrspDeductionLimit": 21000,
+      "fhsaContributions": 0,
+      "rppContributions": 0,
+      "unionDues": 0,
+      "childCareExpenses": 6000,
+      "numChildrenUnder7": 1,
+      "numChildren7to16": 1,
+      "numChildrenDTCEligible": 0
+    },
+    "credits": {
+      "hasDisabilityDTC": false,
+      "donations": 300,
+      "tuitionFees": 0
+    },
+    "benefits": {
+      "cwbEligible": false,
+      "cwbDisabilityEligible": false,
+      "includeBenefitsEstimates": true
+    },
+    "taxesWithheld": 30000
+  },
+  "spouse": {
+    "age": 36,
+    "income": {
+      "employment": 45000,
+      "other": 0,
+      "capitalGains": 0,
+      "eligibleDividends": 0
+    },
+    "deductions": {
+      "rrspContributions": 0,
+      "rrspDeductionLimit": 8000,
+      "fhsaContributions": 0,
+      "rppContributions": 0,
+      "unionDues": 0,
+      "childCareExpenses": 0,
+      "numChildrenUnder7": 0,
+      "numChildren7to16": 0,
+      "numChildrenDTCEligible": 0
+    },
+    "credits": {
+      "hasDisabilityDTC": false,
+      "donations": 0,
+      "tuitionFees": 0
+    },
+    "benefits": {
+      "cwbEligible": false,
+      "cwbDisabilityEligible": false,
+      "includeBenefitsEstimates": true
+    },
+    "taxesWithheld": 6500
+  }
+}

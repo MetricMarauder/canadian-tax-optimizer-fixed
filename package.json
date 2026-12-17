@@ -10,7 +10,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "print:excel": "tsx scripts/printExcel.ts",
-    "catalog": "tsx scripts/buildCatalog.ts"
+    "catalog": "tsx scripts/buildCatalog.ts",
+    "optimize": "vite-node --config vitest.config.ts scripts/optimize.ts",
+    "scenarios": "vite-node --config vitest.config.ts scripts/scenarios.ts",
+    "library": "vite-node --config vitest.config.ts scripts/library.ts"
   },
   "dependencies": {
     "next": "15.5.29",
