@@ -82,6 +82,21 @@ describe('Canada Workers Benefit is always explained', () => {
     expect(claims[0].cwb.amount).toBe(2813);
     expect(other.cwb.reason).toContain('spouse’s return');
   });
+
+  it('gives the income limit, not the spouse, when neither partner gets it', () => {
+    const res = calculate({
+      year: 2025,
+      province: 'ON',
+      household: { maritalStatus: 'married', claimant: 'taxpayer' },
+      taxpayer: person({ employment: 25000 }),
+      spouse: person({ employment: 45000 }),
+    } as any);
+    for (const p of [res.taxpayer, res.spouse!]) {
+      expect(p.cwb.amount).toBe(0);
+      expect(p.cwb.reason).not.toContain('spouse’s return');
+      expect(p.cwb.reason).toContain('$49,392 limit for a family');
+    }
+  });
 });
 
 describe('Advance CWB payments', () => {

@@ -141,9 +141,11 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     if (!ctx.benefits.cwbEligible && !ctx.benefits.cwbDisabilityEligible) {
       return notApplied('Not counted, because the “Can get the Canada Workers Benefit” box is off.');
     }
-    if (!claimBasic && !claimDisability) {
-      return notApplied('Claimed on your spouse’s return instead, since only one of you can claim it.');
-    }
+    // When this return doesn't claim the CWB, still work out what it would be, so a $0 amount
+    // gives its real reason (for example family income over the limit) and not "spouse claims it".
+    const claiming = claimBasic || claimDisability;
+    const useBasic = claiming ? claimBasic : true;
+    const useDisability = claiming ? claimDisability : true;
 
     const cfg = ctx.config.benefits.cwb;
     const isFamily = ctx.maritalStatus !== 'single';
@@ -160,7 +162,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       Math.max(0, ctx.income.employment) + (isFamily ? Math.max(0, ctx.spouseEmploymentIncome ?? 0) : 0);
 
     let base = 0;
-    if (ctx.benefits.cwbEligible && claimBasic) {
+    if (ctx.benefits.cwbEligible && useBasic) {
       const max = isFamily ? cfg.familyMax : cfg.singleMax;
       const start = isFamily ? cfg.familyPhaseoutStart : cfg.singlePhaseoutStart;
       const end = isFamily ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
@@ -169,7 +171,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     }
 
     let disability = 0;
-    if (ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC && claimDisability) {
+    if (ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC && useDisability) {
       const phasedIn = Math.min(
         cfg.disabilityMax,
         Math.max(0, workingIncome - cfg.disabilityWorkingIncomeBase) * cfg.disabilityPhaseInRate
@@ -187,7 +189,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
     const whose = isFamily ? 'family ' : '';
     let reasonNo = 'Not payable with these amounts.';
-    if (ctx.benefits.cwbEligible && claimBasic) {
+    if (ctx.benefits.cwbEligible && useBasic) {
       const end = isFamily ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
       if (workingIncome <= cfg.workingIncomeBase) {
         reasonNo = `It needs more than ${dollars(cfg.workingIncomeBase)} of ${whose}working income (employment income here), and this return has ${dollars(workingIncome)}.`;
@@ -196,6 +198,11 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       }
     } else if (ctx.benefits.cwbDisabilityEligible && !ctx.credits.hasDisabilityDTC) {
       reasonNo = 'The disability supplement needs the disability tax credit, and that box is off.';
+    }
+    if (!claiming) {
+      return notApplied(
+        total > 0 ? 'Claimed on your spouse’s return instead, since only one of you can claim it.' : reasonNo
+      );
     }
     return applied(
       total,
