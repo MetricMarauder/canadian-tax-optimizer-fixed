@@ -25,15 +25,15 @@ export function reconcileEmploymentPayroll(
 
   // Ages 18 and 70 can need a prorated Schedule 8. The model does not handle it
   // or voluntary elections to start/stop contributions.
-  if (age >= 19 && age <= 69 && (slips.cpp !== undefined || slips.cpp2 !== undefined)) {
+  if (age >= 19 && age <= 69 && slips.cpp !== undefined && slips.cpp2 !== undefined) {
     const required = computePayroll(cfg, slips.pensionableEarnings ?? employmentIncome, province);
     const { baseRate, firstEnhancedRate, cpp2Rate, ympe, yampe } = cfg.payroll.cpp;
     const requiredSecond = round2(Math.max(0, Math.min(slips.pensionableEarnings ?? employmentIncome, yampe) - ympe) * cpp2Rate);
     const requiredFirst = round2(required.cppEnhanced - requiredSecond);
-    const actualFirstAndBase = round2(slips.cpp ?? 0);
+    const actualFirstAndBase = round2(slips.cpp);
     const actualBase = round2(actualFirstAndBase * (baseRate / (baseRate + firstEnhancedRate)));
     const actualFirst = round2(actualFirstAndBase - actualBase);
-    const actualSecond = round2(slips.cpp2 ?? 0);
+    const actualSecond = round2(slips.cpp2);
     result.cppTotal = round2(actualFirstAndBase + actualSecond);
     result.cppOverpayment = Math.max(0, round2(result.cppTotal - required.cppTotal));
 

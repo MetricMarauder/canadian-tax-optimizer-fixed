@@ -39,6 +39,17 @@ describe('T4 payroll reconciliation', () => {
     expect(actual.household.taxesWithheldTotal).toBe(normal.household.taxesWithheldTotal);
   });
 
+  it('keeps salary-based CPP when either box is missing and still reconciles EI', () => {
+    for (const partial of [{ cpp2: 266 }, { cpp: 4530.45 }]) {
+      expect(reconcileEmploymentPayroll(cfg, 'ON', 40, 80000, { ...partial, ei: 1223.07 })).toMatchObject({
+        cppTotal: 4446.45, cppEnhanced: 927, cppOverpayment: 0, eiOverpayment: 100,
+      });
+    }
+    expect(reconcileEmploymentPayroll(cfg, 'ON', 40, 80000, { cpp: 0, cpp2: 0 })).toMatchObject({
+      cppTotal: 0, cppEnhanced: 0, cppOverpayment: 0,
+    });
+  });
+
   it('nets the first-tier CPP overpayment against a CPP2 shortfall', () => {
     const result = reconcileEmploymentPayroll(cfg, 'ON', 40, 80000, { cpp: 4300.45, cpp2: 0 });
     expect(result.cppOverpayment).toBe(0);

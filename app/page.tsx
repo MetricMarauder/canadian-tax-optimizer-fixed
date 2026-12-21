@@ -320,7 +320,7 @@ function PersonFields({
               Enter totals from every T4 to estimate overpayments. Enter both CPP boxes if either applies; use 0 if one
               is blank on all slips. For earnings, add box 14 from any slip whose box 24 or 26 is blank.
               Use for full-year employment only, with no Québec slips or CPP elections.
-              CPP reconciliation is supported for ages 19 to 69.
+              CPP reconciliation is supported for ages 19 to 69. If either CPP total is missing, the estimate still uses salary for CPP.
             </p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {payrollFields.map(([key, label]) => (
