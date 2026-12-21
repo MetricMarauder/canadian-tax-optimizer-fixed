@@ -160,6 +160,11 @@ type PersonForm = {
   capitalGains: string;
   eligibleDividends: string;
   taxesWithheld: string;
+  t4Cpp: string;
+  t4Cpp2: string;
+  t4Ei: string;
+  t4CppEarnings: string;
+  t4EiEarnings: string;
 
   rrspContributions: string;
   rrspDeductionLimit: string;
@@ -199,6 +204,11 @@ const emptyPerson = (): PersonForm => ({
   capitalGains: '',
   eligibleDividends: '',
   taxesWithheld: '',
+  t4Cpp: '',
+  t4Cpp2: '',
+  t4Ei: '',
+  t4CppEarnings: '',
+  t4EiEarnings: '',
   rrspContributions: '',
   rrspDeductionLimit: '',
   fhsaContributions: '',
@@ -217,6 +227,18 @@ const emptyPerson = (): PersonForm => ({
   acwbReceived: '',
   includeBenefitsEstimates: true,
 });
+
+function optionalMoney(v: string | undefined) {
+  return v?.trim() ? toNumber(v) : undefined;
+}
+
+const payrollFields = [
+  ['t4Cpp', 'CPP paid (box 16)'],
+  ['t4Cpp2', 'CPP2 paid (box 16A)'],
+  ['t4Ei', 'EI premiums paid (box 18)'],
+  ['t4CppEarnings', 'CPP pensionable earnings (box 26)'],
+  ['t4EiEarnings', 'EI insurable earnings (box 24)'],
+] as const;
 
 function personToInput(p: PersonForm, province: ProvinceCode) {
   return {
@@ -252,6 +274,15 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
       includeBenefitsEstimates: p.includeBenefitsEstimates,
     },
     taxesWithheld: toNumber(p.taxesWithheld),
+    ...(province !== 'QC' && payrollFields.some(([key]) => p[key]?.trim()) ? {
+      payrollSlips: {
+        cpp: optionalMoney(p.t4Cpp),
+        cpp2: optionalMoney(p.t4Cpp2),
+        ei: optionalMoney(p.t4Ei),
+        pensionableEarnings: optionalMoney(p.t4CppEarnings),
+        insurableEarnings: optionalMoney(p.t4EiEarnings),
+      },
+    } : {}),
   };
 }
 
@@ -259,10 +290,12 @@ function PersonFields({
   person,
   setPerson,
   isSpouse,
+  province,
 }: {
   person: PersonForm;
   setPerson: React.Dispatch<React.SetStateAction<PersonForm>>;
   isSpouse: boolean;
+  province: ProvinceCode;
 }) {
   const text = (key: keyof PersonForm) => (v: string) => setPerson((s) => ({ ...s, [key]: v }));
   const bool = (key: keyof PersonForm) => (v: boolean) => setPerson((s) => ({ ...s, [key]: v }));
@@ -280,6 +313,24 @@ function PersonFields({
         <Field label="Income tax already deducted" hint="T4 box 22 (not CPP or EI)">
           <MoneyInput value={person.taxesWithheld} onChange={text('taxesWithheld')} />
         </Field>
+        {province !== 'QC' && (
+          <details className="col-span-full rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-medium text-slate-800">CPP and EI from T4 slips (optional)</summary>
+            <p className="mt-2 text-xs text-slate-600">
+              Enter totals from every T4 to estimate overpayments. Enter both CPP boxes if either applies; use 0 if one
+              is blank on all slips. For earnings, add box 14 from any slip whose box 24 or 26 is blank.
+              Use for full-year employment only, with no Québec slips or CPP elections.
+              CPP reconciliation is supported for ages 19 to 69.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {payrollFields.map(([key, label]) => (
+                <Field key={key} label={label}>
+                  <MoneyInput value={person[key] ?? ''} onChange={text(key)} />
+                </Field>
+              ))}
+            </div>
+          </details>
+        )}
         <Field label="Other income" hint="Interest, EI benefits, other taxable income">
           <MoneyInput value={person.otherIncome} onChange={text('otherIncome')} />
         </Field>
@@ -891,7 +942,7 @@ export default function HomePage() {
       </Card>
 
       <Card step={2} title={hasSpouse ? 'You' : 'Your income and claims'} subtitle="Leave anything that doesn't apply blank">
-        <PersonFields person={taxpayer} setPerson={setTaxpayer} isSpouse={false} />
+        <PersonFields person={taxpayer} setPerson={setTaxpayer} isSpouse={false} province={household.province} />
       </Card>
 
       {hasSpouse && (
@@ -900,7 +951,7 @@ export default function HomePage() {
           title="Your spouse or partner"
           subtitle="We split credits between you automatically to get the biggest combined refund"
         >
-          <PersonFields person={spouse} setPerson={setSpouse} isSpouse />
+          <PersonFields person={spouse} setPerson={setSpouse} isSpouse province={household.province} />
         </Card>
       )}
 

@@ -438,8 +438,8 @@ function quebecSolidarity(prov: ProvinceConfig, env: BenefitEnv): number {
 function quebecFamilyAllowance(prov: ProvinceConfig, env: BenefitEnv): number {
   if (env.kids <= 0) return 0;
   const f = prov.quebec!.familyAllowance;
-  const max = (env.isFamily ? f.twoParentMax : f.singleParentMax) * env.kids;
-  const min = (env.isFamily ? f.twoParentMin : f.singleParentMin) * env.kids;
+  const max = env.isFamily ? f.twoParentMax * env.kids : f.singleParentMax * env.kids + (f.singleParentSupplementMax ?? 0);
+  const min = env.isFamily ? f.twoParentMin * env.kids : f.singleParentMin * env.kids + (f.singleParentSupplementMin ?? 0);
   const threshold = env.isFamily ? f.coupleThreshold : f.singleParentThreshold;
   return Math.max(min, max - Math.max(0, env.afni - threshold) * f.rate);
 }

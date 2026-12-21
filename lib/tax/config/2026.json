@@ -70,12 +70,12 @@
   },
   "benefits": {
     "cwb": {
-      "singleMax": 1666,
+      "singleMax": 1665,
       "familyMax": 2869,
       "singlePhaseoutStart": 27392,
-      "singlePhaseoutEnd": 38499,
-      "familyPhaseoutStart": 31252,
-      "familyPhaseoutEnd": 50379,
+      "singlePhaseoutEnd": 38492,
+      "familyPhaseoutStart": 31251,
+      "familyPhaseoutEnd": 50378,
       "disabilityMax": 860,
       "disabilitySingleStart": 38495,
       "disabilitySingleEnd": 44228,
@@ -88,27 +88,28 @@
       "disabilityWorkingIncomeBase": 1150,
       "disabilityPhaseInRate": 0.27,
       "minimumAge": 19,
-      "_note": "2026 CWB amounts are estimates (2025 × 1.02)."
+      "_note": "Published 2026 federal amounts; AB, QC and NU have different rules."
     },
     "gstHst": {
-      "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-      "baseAdult": 363,
-      "baseSpouse": 363,
-      "baseSingleParentFirstChild": 363,
-      "perChild": 192,
-      "singleAdditionalBase": 11795,
-      "singleAdditionalMax": 191,
+      "_note": "Published July 2027–June 2028 amounts based on the 2026 return; the 25% increase is included.",
+      "baseAdult": 457,
+      "baseSpouse": 457,
+      "baseSingleParentFirstChild": 457,
+      "perChild": 240,
+      "singleAdditionalBase": 11865,
+      "singleAdditionalMax": 240,
       "singleAdditionalRate": 0.02,
-      "enhancementFactor": 1.25,
-      "reductionBase": 47361,
-      "reductionRate": 0.05
+      "enhancementFactor": 1,
+      "reductionBase": 47639,
+      "reductionRate": 0.05,
+      "singleParentFullSupplement": true
     },
     "ccb": {
-      "_note": "CCB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-      "under6": 8320,
-      "age6to17": 7021,
-      "threshold1": 39002,
-      "threshold2": 84504,
+      "_note": "Published July 2027–June 2028 amounts based on the 2026 return.",
+      "under6": 8369,
+      "age6to17": 7062,
+      "threshold1": 39231,
+      "threshold2": 85001,
       "rates1": [
         0.07,
         0.135,
@@ -120,6 +121,12 @@
         0.057,
         0.08,
         0.095
+      ],
+      "tier2BaseReductions": [
+        3204,
+        6179,
+        8696,
+        10527
       ]
     }
   },
@@ -510,7 +517,7 @@
       ],
       "notes": [
         "B.C. family benefit for July 2027 assumed unchanged (estimate).",
-        "B.C. renter's tax credit 2026 threshold is an estimate (2025 × 1.022)."
+        "B.C. renter’s tax credit uses the published 2026 threshold ($66,189)."
       ],
       "taxReduction": {
         "type": "linear",
@@ -842,7 +849,7 @@
           "rate": 0.166
         },
         {
-          "upTo": 142250,
+          "upTo": 142520,
           "rate": 0.1762
         },
         {
@@ -1221,7 +1228,7 @@
         "Quebec is simplified: TP-1 is approximated with Quebec brackets, the basic, living-alone and donation credits, the deduction for workers and the dividend credit. Quebec disability, spouse-transfer and medical credits are not modelled.",
         "Federal tax for Quebec residents is reduced by the 16.5% Quebec abatement; QPP/QPIP and the reduced EI rate replace CPP/EI.",
         "The CWB uses the general federal parameters; Quebec, Alberta and Nunavut have modified CWB amounts.",
-        "Family allowance reduction rate (4%) and single-parent threshold are estimates."
+        "Solidarity and Family Allowance use published amounts; calculations still approximate eligibility and payment timing."
       ],
       "quebec": {
         "livingAloneAmount": 2172,
@@ -1239,25 +1246,27 @@
           "reductionRate": 0.1
         },
         "solidarity": {
-          "_note": "July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-          "qstBasic": 370,
-          "qstSpouse": 370,
-          "qstLivingAlone": 175,
-          "housingCouple": 924,
-          "housingSingle": 761,
-          "housingPerChild": 161,
-          "threshold": 44059,
+          "_note": "Published July 2027–June 2028 amounts.",
+          "qstBasic": 374,
+          "qstSpouse": 374,
+          "qstLivingAlone": 177,
+          "housingCouple": 935,
+          "housingSingle": 769,
+          "housingPerChild": 163,
+          "threshold": 44555,
           "rate": 0.06
         },
         "familyAllowance": {
-          "_note": "Calendar 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-          "twoParentMax": 3068,
-          "twoParentMin": 1221,
-          "singleParentMax": 4145,
-          "singleParentMin": 1651,
-          "coupleThreshold": 60398,
-          "singleParentThreshold": 44000,
-          "rate": 0.04
+          "_note": "Published calendar 2027 amounts.",
+          "twoParentMax": 3165,
+          "twoParentMin": 1259,
+          "singleParentMax": 3165,
+          "singleParentMin": 1259,
+          "coupleThreshold": 62169,
+          "singleParentThreshold": 45328,
+          "rate": 0.04,
+          "singleParentSupplementMax": 1111,
+          "singleParentSupplementMin": 444
         }
       }
     }

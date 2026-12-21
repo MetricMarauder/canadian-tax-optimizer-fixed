@@ -43,6 +43,15 @@ export type PersonBenefits = {
   acwbReceived?: number;
 };
 
+/** Totals from non-Québec T4s for employment-only return reconciliation. */
+export type PayrollSlipTotals = {
+  cpp?: number;
+  cpp2?: number;
+  ei?: number;
+  pensionableEarnings?: number;
+  insurableEarnings?: number;
+};
+
 export type PersonInput = {
   age: number;
   province: Province;
@@ -51,6 +60,7 @@ export type PersonInput = {
   credits: PersonCredits;
   benefits: PersonBenefits;
   taxesWithheld: number;
+  payrollSlips?: PayrollSlipTotals;
 };
 
 export type IndividualRequest = {
@@ -65,6 +75,7 @@ export type IndividualRequest = {
   credits: PersonCredits;
   benefits: PersonBenefits;
   taxesWithheld: number;
+  payrollSlips?: PayrollSlipTotals;
 };
 
 export type HouseholdSettings = {
@@ -163,6 +174,8 @@ export type PayrollSummary = {
   eiPremiums: number;
   /** Quebec parental insurance plan premiums (Quebec only). */
   qpipPremiums: number;
+  cppOverpayment: number;
+  eiOverpayment: number;
 };
 
 export type ReturnResult = {

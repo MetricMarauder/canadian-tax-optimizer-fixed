@@ -3,24 +3,23 @@
 Every parameter (federal, payroll, benefits and all 13 provinces/territories) is defined in
 `scripts/generate-config.py`, which writes `lib/tax/config/<year>.json`. Don't edit the JSON by hand.
 
-## Status of the 2026 tax year (as of November 2026)
+## Status of the 2026 tax year (checked December 21, 2026)
 
-The app already supports 2026 (`year: 2026`). Federal, payroll and provincial brackets/credit amounts
-come from published 2026 figures. These items are **estimates** and should be replaced when CRA and
-the provinces publish them (normally November 2026 to January 2027):
+Use the tax year for the return and the payment period for benefits. The 2026 return
+is generally the basis for the July 2027–June 2028 federal benefit period.
 
-| Item | What's used now | Replace with |
+| Verified item | Period | Official source |
 |---|---|---|
-| CWB 2026 amounts | 2025 × 1.02 | CRA "Canada workers benefit" 2026 amounts |
-| CGEB (GST/HST credit) July 2027–June 2028 | 2026 amounts × 1.02 | CRA indexation table (Nov/Dec 2026) |
-| CCB July 2027–June 2028 | July 2026 × 1.02 | CRA CCB page / indexation table |
-| Provincial benefits from July 2027 (OSTC, OEPTC, NOEC, OCB, BCFB, ACFB, SLITC, NBHSTC, NBCTB, NSALTC, NSCB, PEI, NL, YT, NT, NU) | July 2026 amounts (ON indexed 1.9%) | CRA provincial programs pages and OEPTC/NOEC calculation sheets |
-| B.C. renter's tax credit 2026 threshold | 2025 × 1.022 | gov.bc.ca renter's tax credit page |
-| Quebec solidarity (July 2027) and family allowance (2027) | indexed ~2% | Quebec "Parameters of the personal income tax system for 2027" |
-| NB, NS, NL low-income tax reductions 2026 | indexed / carried forward | NB428, NS428, NL428 2026 forms |
-| Ontario CARE table 2026 | 2025 table | ON479-A 2026 |
+| Standard federal CWB basic and disability amounts | 2026 return | [CRA indexation table, 2026 column](https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html). The optimizer still does not model the distinct rules for AB, QC and NU or the secondary-earner exemption. |
+| Regular CGEB and CCB amounts and thresholds | July 2027–June 2028 | [CRA indexation table, 2027 column](https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html); the CGEB figures already include the temporary 25% increase. [Finance Canada](https://budget.canada.ca/2026/report-rapport/tm-mf-en.html) describes the single-parent supplement separately from the adult-rate first-child amount. |
+| Quebec Solidarity and Family Allowance | July 2027–June 2028 and calendar 2027, respectively | [Québec Ministry of Finance, tables 3–4](https://cdn-contenu.quebec.ca/cdn-contenu/adm/min/finances/publications-adm/parametres/AUTFR_RegimeImpot2027.pdf) and [Retraite Québec](https://www.retraitequebec.gouv.qc.ca/en/benefits-amounts-key-data). The single-parent Family Allowance supplement is per family, not per child. |
+| B.C. renter’s tax credit threshold ($66,189); unchanged | 2026 return | [Government of B.C.](https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/renters-tax-credit) |
+| P.E.I. upper bracket threshold ($142,520) and annual top rate (20%) | 2026 return | [Government of P.E.I.](https://www.princeedwardisland.ca/en/information/finance-and-affordability/provincial-personal-income-tax); the 21% July payroll rate is for withholding only. |
 
-Search the generator for `estimate` to find each one.
+Other July 2027 provincial benefits, the NB/NS/NL low-income tax reductions, and
+Ontario CARE still use provisional values where final figures were not verified.
+Search the generator for `estimate`. Published amounts do not remove the calculator’s
+eligibility and payment-timing approximations.
 
 CRA usually releases the final 2026 T1 forms in January 2027, and NETFILE for the 2026 tax year is
 expected to open in late February 2027 (the 2025 season opened February 23, 2026). The filing deadline

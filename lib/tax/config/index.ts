@@ -83,6 +83,8 @@ export type QuebecConfig = {
     twoParentMin: number;
     singleParentMax: number;
     singleParentMin: number;
+    singleParentSupplementMax?: number;
+    singleParentSupplementMin?: number;
     coupleThreshold: number;
     singleParentThreshold: number;
     rate: number;
@@ -156,6 +158,7 @@ export type TaxYearConfig = {
       singleAdditionalBase: number;
       singleAdditionalMax: number;
       singleAdditionalRate: number;
+      singleParentFullSupplement?: boolean;
       enhancementFactor: number;
       reductionBase: number;
       reductionRate: number;
@@ -167,6 +170,7 @@ export type TaxYearConfig = {
       threshold2: number;
       rates1: number[];
       rates2: number[];
+      tier2BaseReductions?: number[];
     };
   };
   deductions: {

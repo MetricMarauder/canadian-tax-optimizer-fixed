@@ -991,6 +991,7 @@ function clonePerson(person: PersonInput): PersonInput {
     credits: { ...person.credits },
     benefits: { ...person.benefits },
     taxesWithheld: person.taxesWithheld,
+    payrollSlips: person.payrollSlips,
   };
 }
 

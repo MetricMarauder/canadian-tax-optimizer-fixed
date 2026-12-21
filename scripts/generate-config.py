@@ -396,16 +396,19 @@ def config_2026():
         "ei": {"maxInsurableEarnings": 68900, "rate": 0.0163, "quebecRate": 0.013},
         "qpip": {"maxInsurableEarnings": 103000, "rate": 0.0043},
     }
-    c["benefits"]["cwb"] = cwb(1666, 2869, 27392, 31252, 860, 38495, 50377)
-    c["benefits"]["cwb"]["_note"] = "2026 CWB amounts are estimates (2025 × 1.02)."
+    # CRA indexation table, 2026 CWB and 2027 benefit-year columns (see updating guide).
+    c["benefits"]["cwb"] = cwb(1665, 2869, 27392, 31251, 860, 38495, 50377)
+    c["benefits"]["cwb"]["_note"] = "Published 2026 federal amounts; AB, QC and NU have different rules."
     c["benefits"]["gstHst"].update({
-        "_note": "CGEB for July 2027–June 2028 " + est,
-        "baseAdult": 363, "baseSpouse": 363, "baseSingleParentFirstChild": 363, "perChild": 192,
-        "singleAdditionalBase": 11795, "singleAdditionalMax": 191, "reductionBase": 47361,
+        "_note": "Published July 2027–June 2028 amounts based on the 2026 return; the 25% increase is included.",
+        "baseAdult": 457, "baseSpouse": 457, "baseSingleParentFirstChild": 457, "perChild": 240,
+        "singleAdditionalBase": 11865, "singleAdditionalMax": 240, "reductionBase": 47639,
+        "enhancementFactor": 1, "singleParentFullSupplement": True,
     })
     c["benefits"]["ccb"].update({
-        "_note": "CCB for July 2027–June 2028 " + est,
-        "under6": 8320, "age6to17": 7021, "threshold1": 39002, "threshold2": 84504,
+        "_note": "Published July 2027–June 2028 amounts based on the 2026 return.",
+        "under6": 8369, "age6to17": 7062, "threshold1": 39231, "threshold2": 85001,
+        "tier2BaseReductions": [3204, 6179, 8696, 10527],
     })
 
     p = c["provinces"]
@@ -437,7 +440,7 @@ def config_2026():
     bc["taxReduction"] = {"type": "linear", "basic": 690, "threshold": 25570, "rate": 0.0356, "incomeBasis": "individual"}
     bc["benefits"][1].update({"threshold": 66189})
     bc["notes"] = ["B.C. family benefit for July 2027 assumed unchanged (estimate).",
-                   "B.C. renter's tax credit 2026 threshold is an estimate (2025 × 1.022)."]
+                   "B.C. renter’s tax credit uses the published 2026 threshold ($66,189)."]
 
     ab = p["AB"]
     ab["brackets"] = brackets([61200, 154259, 185111, 246813, 370220], [0.08, 0.10, 0.12, 0.13, 0.14, 0.15])
@@ -468,7 +471,7 @@ def config_2026():
     ns["notes"].append("Nova Scotia low-income tax reduction assumed unchanged for 2026 (estimate).")
 
     pe = p["PE"]
-    pe["brackets"] = brackets([33928, 65820, 106890, 142250, 200000], [0.095, 0.1347, 0.166, 0.1762, 0.19, 0.20])
+    pe["brackets"] = brackets([33928, 65820, 106890, 142520, 200000], [0.095, 0.1347, 0.166, 0.1762, 0.19, 0.20])
     pe["basicPersonalAmount"] = bpa_flat(15000)
     pe["spouseAmount"] = {"max": 12740, "threshold": 1274}
     pe["donationCredit"] = {"first200Rate": 0.095, "over200Rate": 0.20}
@@ -509,10 +512,19 @@ def config_2026():
     q["livingAloneAmount"] = 2172
     q["workerDeductionMax"] = 1450
     q["workPremium"].update({"singleThreshold": 12808, "coupleThreshold": 19828})
-    q["solidarity"].update({"_note": "July 2027–June 2028 " + est, "qstBasic": 370, "qstSpouse": 370,
-                            "qstLivingAlone": 175, "housingCouple": 924, "housingSingle": 761,
-                            "housingPerChild": 161, "threshold": 44059})
-    q["familyAllowance"]["_note"] = "Calendar 2027 " + est
+    # Québec Ministry of Finance 2027 parameters, tables 3 and 4 (see updating guide).
+    q["solidarity"].update({"_note": "Published July 2027–June 2028 amounts.", "qstBasic": 374, "qstSpouse": 374,
+                            "qstLivingAlone": 177, "housingCouple": 935, "housingSingle": 769,
+                            "housingPerChild": 163, "threshold": 44555})
+    q["familyAllowance"].update({
+        "_note": "Published calendar 2027 amounts.",
+        "twoParentMax": 3165, "twoParentMin": 1259, "singleParentMax": 3165, "singleParentMin": 1259,
+        "singleParentSupplementMax": 1111, "singleParentSupplementMin": 444,
+        "coupleThreshold": 62169, "singleParentThreshold": 45328,
+    })
+    qc["notes"] = qc["notes"][:-1] + [
+        "Solidarity and Family Allowance use published amounts; calculations still approximate eligibility and payment timing.",
+    ]
 
     # Mark indexed benefit carry-forwards
     for code in ["NS", "PE", "NL", "YT", "NT", "NB", "SK", "AB", "BC"]:

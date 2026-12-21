@@ -1,3 +1,4 @@
+import type { EmploymentPayrollReturn } from '@/lib/tax/payrollReturn';
 import type { Jurisdiction } from '@/lib/api/types';
 import type { ProvinceCode, TaxYearConfig } from '@/lib/tax/config';
 
@@ -22,6 +23,7 @@ export type UserContext = {
   config: TaxYearConfig;
   province: ProvinceCode;
   age: number;
+  payroll?: EmploymentPayrollReturn;
   maritalStatus: 'single' | 'married' | 'commonlaw';
   spouseNetIncome: number;
   /** Housing costs for the year, given to the household member who claims household benefits. */

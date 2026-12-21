@@ -237,12 +237,13 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       base += children * cfg.perChild;
     }
 
-    // Additional credit: only for single individuals (no spouse). We approximate single with no children.
+    // The supplement and the adult-rate first child amount are separate parts.
     let additional = 0;
     if (!isFamily) {
       const excess = Math.max(0, ani - cfg.singleAdditionalBase);
-      additional = Math.min(cfg.singleAdditionalMax, excess * cfg.singleAdditionalRate);
-      // CRA sheet note: single parents enter full $184 as “additional”; we already add baseSingleParentFirstChild, so keep this as computed.
+      additional = cfg.singleParentFullSupplement && children > 0
+        ? cfg.singleAdditionalMax
+        : Math.min(cfg.singleAdditionalMax, excess * cfg.singleAdditionalRate);
     }
 
     const subtotal = (base + additional) * (cfg.enhancementFactor ?? 1);
@@ -251,7 +252,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
 
     return applied(
       round2(annual),
-      `Canada Groceries and Essentials Benefit (formerly GST/HST credit) estimate for July 2026–June 2027, based on AFNI $${round2(ani)}.`,
+      `Canada Groceries and Essentials Benefit (formerly GST/HST credit) estimate for July ${ctx.config.year + 1}–June ${ctx.config.year + 2}, based on AFNI $${round2(ani)}.`,
       'GST/HST credit not payable at this income / inputs.',
       'C',
       'refundableCreditOrBenefit'
@@ -276,7 +277,9 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const max = under6 * cfg.under6 + older * cfg.age6to17;
     const afni = estimateAdjustedFamilyNetIncome(ctx);
     const idx = Math.min(kids, 4) - 1;
-    const tier1 = Math.max(0, Math.min(afni, cfg.threshold2) - cfg.threshold1) * cfg.rates1[idx];
+    const tier1 = afni > cfg.threshold2 && cfg.tier2BaseReductions
+      ? cfg.tier2BaseReductions[idx]
+      : Math.max(0, Math.min(afni, cfg.threshold2) - cfg.threshold1) * cfg.rates1[idx];
     const tier2 = Math.max(0, afni - cfg.threshold2) * cfg.rates2[idx];
     const annual = Math.max(0, max - tier1 - tier2);
     return applied(
@@ -301,7 +304,7 @@ export function normalizeKey(name: string): string {
 export function estimateNetIncome(ctx: UserContext): number {
   // Total income (eligible dividends grossed up) less the deductions we model, including the
   // enhanced CPP deduction (line 22215) computed from employment income.
-  const income = totalIncome(ctx.config, ctx.income) - computePayroll(ctx.config, ctx.income.employment, ctx.province).cppEnhanced;
+  const income = totalIncome(ctx.config, ctx.income) - (ctx.payroll ?? computePayroll(ctx.config, ctx.income.employment, ctx.province)).cppEnhanced;
   // Deductions: only those we model in engine A
   const rrsp = IMPLEMENTED_RULES['rrsp deduction'](ctx).amount;
   const fhsa = IMPLEMENTED_RULES['fhsa deduction'](ctx).amount;
