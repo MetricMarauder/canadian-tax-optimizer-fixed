@@ -126,3 +126,42 @@ describe('RRSP/FHSA split optimizer', () => {
     expect(performance.now() - t0).toBeLessThan(3000);
   });
 });
+
+
+describe('multi-start contribution allocation', () => {
+  it('balances equal-rate deductions instead of choosing the first spouse on a refund tie', () => {
+    const req = household(
+      person(100000, { rrspContributions: 0, rrspDeductionLimit: 10000 }),
+      person(100000, { rrspContributions: 4000, rrspDeductionLimit: 10000 })
+    );
+    req.taxpayer.taxesWithheld = req.spouse!.taxesWithheld = 20000;
+    const out = optimizeContributionSplit(req, RULE_ITEMS)!;
+    expect(out.scenariosTested).toBeGreaterThan(32);
+    expect(out.bestRefunds.combined).toBeGreaterThanOrEqual(out.currentRefunds.combined);
+    expect(Math.abs(out.bestRefunds.taxpayer - out.bestRefunds.spouse)).toBeLessThan(5);
+    expect(out.best.taxpayerRrsp + out.best.spouseRrsp).toBeCloseTo(4000, 2);
+    expect(out.refundGain).toBeCloseTo(out.bestRefunds.combined - out.currentRefunds.combined, 2);
+  });
+
+  it('does not sacrifice a higher combined refund merely to make two individual amounts match', () => {
+    const req = household(
+      person(40000, { rrspContributions: 10000, rrspDeductionLimit: 20000 }),
+      person(180000, { rrspDeductionLimit: 30000 })
+    );
+    const baseline = calculateOptimizedHouseholdFromItems(req, RULE_ITEMS);
+    const out = optimizeContributionSplit(req, RULE_ITEMS)!;
+    expect(out.best.spouseRrsp).toBe(10000);
+    expect(out.bestRefunds.combined).toBeGreaterThan(baseline.household.refundOrOwing);
+    expect(out.bestRefunds.combined).toBeCloseTo(out.bestRefunds.taxpayer + out.bestRefunds.spouse, 2);
+  });
+
+  it('keeps an exact fractional boundary rather than rounding an allocation over the cap', () => {
+    const req = household(
+      person(40000, { rrspContributions: 7500.55, rrspDeductionLimit: 10000 }),
+      person(180000, { rrspDeductionLimit: 3456.78 })
+    );
+    const out = optimizeContributionSplit(req, RULE_ITEMS)!;
+    expect(out.best.spouseRrsp).toBe(3456.78);
+    expect(out.best.taxpayerRrsp + out.best.spouseRrsp).toBeCloseTo(7500.55, 2);
+  });
+});

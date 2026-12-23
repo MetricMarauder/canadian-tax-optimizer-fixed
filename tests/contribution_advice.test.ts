@@ -91,3 +91,19 @@ describe('RRSP and FHSA suggestions', () => {
     expect(full.donationNote).toContain('Donations you already made');
   });
 });
+
+
+it('compares opposite and finer-grained contribution paths without sacrificing household refund', () => {
+  const req = {
+    year: 2026, province: 'ON', household: { maritalStatus: 'married', savingsBudget: 4000 },
+    taxpayer: person({ employment: 100000, withheld: 20000, rrspLimit: 10000 }),
+    spouse: person({ employment: 100000, withheld: 20000, rrspLimit: 10000 }),
+  };
+  const advice = calculateContributionAdvice(req);
+  const result = calculate(applySuggestions(req, advice));
+  const allOnSpouse = calculate({ ...req, spouse: person({ employment: 100000, withheld: 20000, rrspLimit: 10000, rrsp: 4000 }) });
+  const allOnTaxpayer = calculate({ ...req, taxpayer: person({ employment: 100000, withheld: 20000, rrspLimit: 10000, rrsp: 4000 }) });
+  expect(result.household.refundOrOwing).toBeGreaterThanOrEqual(Math.max(allOnSpouse.household.refundOrOwing, allOnTaxpayer.household.refundOrOwing));
+  expect(advice.totalAmount).toBe(4000);
+  expect(Math.abs(result.taxpayer.refundOrOwing - result.spouse!.refundOrOwing)).toBeLessThan(500);
+});

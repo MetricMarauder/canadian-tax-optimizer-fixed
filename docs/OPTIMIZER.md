@@ -38,10 +38,11 @@ plus an optional `plan` block for what the form doesn't collect:
 1. **Selling at a loss**, per person, when they have both losses and gains: the amount (up to the
    smaller of the two) that brings back the most refund plus benefits, found by a scan and a finer
    search.
-2. **FHSA and RRSP**: `adviseContributions`, exactly as on the website. It adds money in steps, each
-   to the person whose next dollar brings back the most; within a person the FHSA goes first. It
-   stops when room or the budget runs out, or when the next dollar would bring back less than the
-   lowest tax rate (better carried forward to a higher-income year).
+2. **FHSA and RRSP**: `adviseContributions`, exactly as on the website. For couples it compares
+   both spouse orders and a finer-grained refund-first path. Within a person the FHSA goes first.
+   Each path respects the room, budget and minimum marginal cash-back rate policy. The winner
+   has the largest combined signed refund; separately paid benefits and the refund gap are
+   tie-breakers, in that order.
 3. **Donations** are never suggested as a way to save tax; a note mentions them once all room is used.
 
 Back-to-back advice tiers for the same person and account are shown as one step (`advice.tiers` in
@@ -101,3 +102,18 @@ tax withheld = tax payable, so refunds come from the plan; renters pay 30% of in
 - An estimate for planning, not tax advice.
 
 Code: `lib/advice/` (`plan.ts`, `deadlines.ts`, `report.ts`). Tests: `tests/advice_plan.test.ts`.
+
+
+## Household refund comparison
+
+The tax calculation jointly compares eligible donation, benefit, CWB and spousal-amount
+claimants together with unused tuition/disability transfer options. It selects the highest
+combined signed refund (an amount owing reduces it), then higher separate benefits, then
+the smaller difference between returns.
+
+The website separately compares hypothetical RRSP/FHSA allocations across the permitted
+range, starting from the entered amounts and both boundaries and refining several contenders.
+It displays the best evaluated scenario next to as-entered returns. Already-made
+contributions and individual tuition claims cannot simply be reassigned; only unused,
+eligible tuition can transfer, within the remaining Schedule 11 limit. The numerical
+contribution search is bounded and does not certify a global optimum for all tax situations.
