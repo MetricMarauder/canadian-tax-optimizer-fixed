@@ -887,11 +887,11 @@ function isBetter(candidate: Evaluation, current: Evaluation): boolean {
   // even one cent of refund for a more even-looking pair of returns.
   const refundDelta = round2(candidate.household.refundOrOwing - current.household.refundOrOwing);
   if (refundDelta !== 0) return refundDelta > 0;
-  const benefitsDelta = round2(candidate.household.benefitsPaidSeparatelyTotal - current.household.benefitsPaidSeparatelyTotal);
-  if (benefitsDelta !== 0) return benefitsDelta > 0;
   const gap = (e: Evaluation) => round2(Math.abs(e.taxpayer.refundOrOwing - e.spouse.refundOrOwing));
   const gapDelta = round2(gap(candidate) - gap(current));
   if (gapDelta !== 0) return gapDelta < 0;
+  const benefitsDelta = round2(candidate.household.benefitsPaidSeparatelyTotal - current.household.benefitsPaidSeparatelyTotal);
+  if (benefitsDelta !== 0) return benefitsDelta > 0;
   return planComplexity(candidate.plan) + 0.001 < planComplexity(current.plan);
 }
 

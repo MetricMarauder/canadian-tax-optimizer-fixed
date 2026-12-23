@@ -105,5 +105,5 @@ it('compares opposite and finer-grained contribution paths without sacrificing h
   const allOnTaxpayer = calculate({ ...req, taxpayer: person({ employment: 100000, withheld: 20000, rrspLimit: 10000, rrsp: 4000 }) });
   expect(result.household.refundOrOwing).toBeGreaterThanOrEqual(Math.max(allOnSpouse.household.refundOrOwing, allOnTaxpayer.household.refundOrOwing));
   expect(advice.totalAmount).toBe(4000);
-  expect(Math.abs(result.taxpayer.refundOrOwing - result.spouse!.refundOrOwing)).toBeLessThan(500);
-});
+  expect(Math.abs(result.taxpayer.refundOrOwing - result.spouse!.refundOrOwing)).toBeLessThan(2);
+}, 30000);

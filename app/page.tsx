@@ -520,8 +520,8 @@ function whoLabel(who: 'taxpayer' | 'spouse', couple: boolean): string {
 
 function accountsText(fhsa: number, rrsp: number, own: string): string {
   const parts: string[] = [];
-  if (fhsa >= 0.5) parts.push(`${money(fhsa)} in ${own} FHSA`);
-  if (rrsp >= 0.5) parts.push(`${money(rrsp)} in ${own} RRSP`);
+  if (fhsa >= 0.5) parts.push(`${exactMoney(fhsa)} in ${own} FHSA`);
+  if (rrsp >= 0.5) parts.push(`${exactMoney(rrsp)} in ${own} RRSP`);
   return parts.join(' and ');
 }
 
@@ -617,19 +617,19 @@ function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'e
   const rows = SPLIT_ROWS.filter(([, k]) => split.current[k] > 0 || split.best[k] > 0);
   return (
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-      <h3 className="text-base font-semibold text-emerald-900">Household refund optimization</h3>
+      <h3 className="text-base font-semibold text-emerald-900">Household refund optimization — with new contributions</h3>
       <p className="mt-1 text-sm text-emerald-800">
         Compared {split.scenariosTested} contribution scenarios. {split.refundGain > 0
-          ? `Best scenario increases the combined refund by ${exactMoney(split.refundGain)}.`
-          : changed ? 'A different allocation offers the same combined refund without sacrificing separately paid benefits.'
-          : 'No tested scenario improves on your entered allocation.'}
+          ? `Recommended new contributions increase the combined refund by ${exactMoney(split.refundGain)}.`
+          : changed ? 'The recommended new contributions leave the same combined refund.'
+          : 'No additional contributions are recommended under the entered room, budget and marginal-rate policy.'}
       </p>
       <table className="mt-3 w-full text-sm">
         <thead>
           <tr className="text-left text-emerald-800">
             <th scope="col" className="py-1 font-medium">Refund / owing</th>
             <th scope="col" className="py-1 text-right font-medium">As entered</th>
-            <th scope="col" className="py-1 text-right font-medium">Best scenario</th>
+            <th scope="col" className="py-1 text-right font-medium">After new contributions</th>
           </tr>
         </thead>
         <tbody>
@@ -644,12 +644,16 @@ function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'e
           ))}
         </tbody>
       </table>
+      <p className="mt-2 text-sm text-emerald-900">
+        Individual refund gap: {exactMoney(Math.abs(split.currentRefunds.taxpayer - split.currentRefunds.spouse))} → {exactMoney(Math.abs(split.bestRefunds.taxpayer - split.bestRefunds.spouse))}.
+        We minimize the gap among the highest combined refunds found, not at the expense of the household refund.
+      </p>
       {changed && rows.length > 0 && (
         <table className="mt-4 w-full text-sm">
           <thead><tr className="text-left text-emerald-800">
             <th scope="col" className="py-1 font-medium">Contribution allocation</th>
             <th scope="col" className="py-1 text-right font-medium">As entered</th>
-            <th scope="col" className="py-1 text-right font-medium">Best scenario</th>
+            <th scope="col" className="py-1 text-right font-medium">After new contributions</th>
           </tr></thead>
           <tbody>{rows.map(([label, key]) => (
             <tr key={key} className="border-t border-emerald-200">
@@ -661,7 +665,7 @@ function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'e
         </table>
       )}
       <p className="mt-3 text-xs text-emerald-800">
-        Planning scenario only. RRSP deductions belong to the contributor and FHSA deductions belong to the account holder; already-made contributions cannot be reassigned. Individual refunds can differ because of withholding and personal credits.
+        Only additional contributions are allocated here. RRSP deductions belong to the contributor and FHSA deductions belong to the account holder; already-made contributions cannot be reassigned. Individual refunds can differ because of withholding and personal credits.
       </p>
       {split.notes.map(note => <p key={note} className="mt-1 text-xs text-emerald-800">{note}</p>)}
     </div>
@@ -759,10 +763,6 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CalculateResponse | null>(null);
-  const [split, setSplit] = useState<ContributionSplit | null>(null);
-  const [splitStatus, setSplitStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
-  const splitWorker = useRef<Worker | null>(null);
-  const splitRequestId = useRef(0);
   const [advice, setAdvice] = useState<ContributionAdvice | null>(null);
   const [adviceStatus, setAdviceStatus] = useState<Status>('idle');
   const adviceWorker = useRef<Worker | null>(null);
@@ -779,17 +779,6 @@ export default function HomePage() {
     return () => worker.terminate();
   }, []);
   const resultsRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const worker = new Worker(new URL('../lib/workers/contributionSplit.worker.ts', import.meta.url));
-    worker.onmessage = (e: MessageEvent<{ id: number; split?: ContributionSplit | null; error?: string }>) => {
-      if (e.data.id !== splitRequestId.current) return; // a newer calculation replaced this one
-      setSplit(e.data.split ?? null);
-      setSplitStatus(e.data.error ? 'error' : 'done');
-    };
-    splitWorker.current = worker;
-    return () => worker.terminate();
-  }, []);
 
   const [household, setHousehold] = useState<HouseholdForm>({
     province: 'ON',
@@ -828,11 +817,8 @@ export default function HomePage() {
       setError(hasSpouse ? 'Enter both ages to calculate.' : 'Enter your age to calculate.');
       return;
     }
-    splitRequestId.current += 1;
     adviceRequestId.current += 1;
     setLoading(true);
-    setSplit(null);
-    setSplitStatus('idle');
     setAdvice(null);
     setAdviceStatus('idle');
     try {
@@ -841,10 +827,6 @@ export default function HomePage() {
       if (adviceWorker.current) {
         setAdviceStatus('running');
         adviceWorker.current.postMessage({ id: adviceRequestId.current, request });
-      }
-      if (res.spouse && splitWorker.current) {
-        setSplitStatus('running');
-        splitWorker.current.postMessage({ id: splitRequestId.current, request });
       }
       requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (e: any) {
@@ -977,7 +959,7 @@ export default function HomePage() {
 
       <div ref={resultsRef} className="scroll-mt-20">
         {result && (
-          <Results result={result} split={split} splitStatus={splitStatus} advice={advice} adviceStatus={adviceStatus} />
+          <Results result={result} split={advice?.projection ?? null} splitStatus={result.spouse ? adviceStatus : 'idle'} advice={advice} adviceStatus={adviceStatus} />
         )}
       </div>
 

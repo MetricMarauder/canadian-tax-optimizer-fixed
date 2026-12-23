@@ -194,7 +194,7 @@ export type ContributionAmounts = {
   spouseFhsa: number;
 };
 
-/** Best split of the household's RRSP and FHSA deductions between spouses. */
+/** Signed refund amounts for a household scenario. */
 export type ContributionRefunds = {
   taxpayer: number;
   spouse: number;
@@ -205,7 +205,7 @@ export type ContributionRefunds = {
 export type ContributionSplit = {
   current: ContributionAmounts;
   best: ContributionAmounts;
-  /** Extra refund plus benefits from switching to `best` (0 if the current split is already best). */
+  /** Extra refund plus benefits from the additional contributions. */
   householdGain: number;
   /** Change in signed combined refund, excluding separately paid benefits. */
   refundGain: number;
@@ -261,6 +261,8 @@ export type AdviceStep = {
 
 /** How much more to put in an FHSA or RRSP this year, and who should deduct it. */
 export type ContributionAdvice = {
+  /** Projected returns after the recommended additional contributions. */
+  projection?: ContributionSplit;
   suggestions: { who: 'taxpayer' | 'spouse'; fhsa: number; rrsp: number }[];
   tiers: AdviceStep[];
   totalAmount: number;

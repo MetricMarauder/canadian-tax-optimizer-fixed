@@ -39,9 +39,9 @@ plus an optional `plan` block for what the form doesn't collect:
    smaller of the two) that brings back the most refund plus benefits, found by a scan and a finer
    search.
 2. **FHSA and RRSP**: `adviseContributions`, exactly as on the website. For couples it compares
-   both spouse orders and a finer-grained refund-first path. Within a person the FHSA goes first.
-   Each path respects the room, budget and minimum marginal cash-back rate policy. The winner
-   has the largest combined signed refund; separately paid benefits and the refund gap are
+   both spouse orders and a finer-grained refund-first path to establish a contribution amount, then scans the full feasible allocation interval for that amount, including boundaries and refund crossings. Within a person the FHSA goes first.
+   Each candidate respects the room, budget and minimum marginal cash-back rate policy. The winner
+   has the largest combined signed refund; the refund gap and separately paid benefits are
    tie-breakers, in that order.
 3. **Donations** are never suggested as a way to save tax; a note mentions them once all room is used.
 
@@ -108,12 +108,7 @@ Code: `lib/advice/` (`plan.ts`, `deadlines.ts`, `report.ts`). Tests: `tests/advi
 
 The tax calculation jointly compares eligible donation, benefit, CWB and spousal-amount
 claimants together with unused tuition/disability transfer options. It selects the highest
-combined signed refund (an amount owing reduces it), then higher separate benefits, then
-the smaller difference between returns.
+combined signed refund (an amount owing reduces it), then the smaller difference between returns,
+then higher separate benefits.
 
-The website separately compares hypothetical RRSP/FHSA allocations across the permitted
-range, starting from the entered amounts and both boundaries and refining several contenders.
-It displays the best evaluated scenario next to as-entered returns. Already-made
-contributions and individual tuition claims cannot simply be reassigned; only unused,
-eligible tuition can transfer, within the remaining Schedule 11 limit. The numerical
-contribution search is bounded and does not certify a global optimum for all tax situations.
+The website shows projected refunds after the recommended **additional** RRSP/FHSA contributions beside the as-entered returns, including both refund gaps. Existing contributions remain with their owners. Only unused eligible tuition can transfer within the remaining Schedule 11 limit. The numerical allocation search covers the permitted interval and refines multiple contenders and refund crossings; it is bounded, not an exhaustive cent-by-cent proof of the optimum. The total contribution amount is established by the marginal-rate and budget policy before rebalancing.

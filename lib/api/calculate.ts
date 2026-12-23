@@ -34,8 +34,8 @@ export function calculate(input: unknown): CalculateResponse {
 }
 
 /**
- * Best split of the household's RRSP and FHSA deductions between spouses, or undefined for a
- * single filer. Takes about a second, so the page runs it in a Web Worker.
+ * Projected refund and allocation after additional household RRSP and FHSA contributions, or undefined for a
+ * single filer. Uses the same contribution advice calculation as the page.
  */
 export function calculateContributionSplit(input: unknown): ContributionSplit | undefined {
   return optimizeContributionSplit(parseCalculateRequest(input), RULE_ITEMS);
@@ -48,3 +48,4 @@ export function calculateContributionSplit(input: unknown): ContributionSplit | 
 export function calculateContributionAdvice(input: unknown): ContributionAdvice {
   return adviseContributions(parseCalculateRequest(input), RULE_ITEMS);
 }
+

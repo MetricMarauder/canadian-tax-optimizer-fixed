@@ -3,7 +3,7 @@ import type { RuleItem } from '@/lib/rules/types';
 import { DEFAULT_YEAR, getConfig, getProvince, type ProvinceCode } from '@/lib/tax/config';
 import { calculateOptimizedHouseholdFromItems } from '@/lib/tax/household';
 import { round2 } from '@/lib/tax/income';
-import { FHSA_ANNUAL_LIMIT, householdCash } from '@/lib/tax/contributionSplit';
+import { FHSA_ANNUAL_LIMIT, householdCash, refundGap, compareRefunds } from '@/lib/tax/contributionUtils';
 
 /**
  * How much more to put in an FHSA or RRSP this year, and who should deduct it.
@@ -86,13 +86,12 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
 
   const baseRes = base ?? calculateOptimizedHouseholdFromItems(req, items);
   const startCash = householdCash(baseRes);
-  const gap = (r: CalculateResponse) => r.spouse
-    ? round2(Math.abs(r.taxpayer.refundOrOwing - r.spouse.refundOrOwing)) : 0;
+  const gap = refundGap;
 
   // Preserve the minimum marginal cash-back policy, but try multiple allocation paths
   // and compare their actual final combined refunds. A greedy step can otherwise
   // commit the entire budget to the first spouse on a marginal-rate plateau.
-  function runPlan(order: Who[], step: number, refundFirst: boolean) {
+  function runPlan(order: Who[], step: number, refundFirst: boolean, targets?: Map<Who, number>) {
     const added = new Map<Who, { fhsa: number; rrsp: number }>(people.map(w => [w, { fhsa: 0, rrsp: 0 }]));
     let current = req;
     let result = baseRes;
@@ -109,8 +108,9 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
         const a = added.get(who)!;
         const fhsaLeft = room.fhsa - a.fhsa;
         const rrspLeft = room.rrsp - a.rrsp;
-        const amount = Math.min(step, fhsaLeft + rrspLeft, budget - spent);
-        if (amount < 1) continue;
+        const remainingTarget = targets ? (targets.get(who) ?? 0) - a.fhsa - a.rrsp : Infinity;
+        const amount = round2(Math.min(step, fhsaLeft + rrspLeft, budget - spent, remainingTarget));
+        if (amount < 0.01) continue;
         hadRoom = true;
         const fhsa = Math.min(amount, Math.max(0, fhsaLeft));
         const rrsp = amount - fhsa;
@@ -124,8 +124,8 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
         const primary = (t: Trial) => refundFirst ? t.refundRate : t.rate;
         if (!best || primary(candidate) > primary(best) + 1e-9 ||
           (refundFirst && Math.abs(primary(candidate) - primary(best)) <= 1e-9 &&
-            (candidate.rate > best.rate + 1e-9 ||
-              (Math.abs(candidate.rate - best.rate) <= 1e-9 && gap(candidate.result) < gap(best.result))))) best = candidate;
+            (gap(candidate.result) < gap(best.result) ||
+              (gap(candidate.result) === gap(best.result) && candidate.rate > best.rate + 1e-9)))) best = candidate;
       }
       if (!best) {
         stoppedBy = hadRoom ? 'rate' : spent >= budget - 0.5 ? 'budget' : 'room';
@@ -151,12 +151,79 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
     plans.push(runPlan([...people].reverse(), stepSize, false));
     plans.push(runPlan(people, Math.max(100, Math.round(stepSize / 2)), true));
   }
-  plans.sort((a, b) =>
-    round2(b.result.household.refundOrOwing - a.result.household.refundOrOwing) ||
-    round2(b.result.household.benefitsPaidSeparatelyTotal - a.result.household.benefitsPaidSeparatelyTotal) ||
-    round2(gap(a.result) - gap(b.result)) || a.spent - b.spent
-  );
-  const { added, cash, spent, steps, stoppedBy } = plans[0];
+  plans.sort((a, b) => compareRefunds(a.result, b.result) || a.spent - b.spent);
+  let winner = plans[0];
+  let scenariosTested = plans.length;
+  // Rebalance the NEW money over the entire feasible share interval, not just the
+  // greedy paths. Both deductions have the same tax effect within each person.
+  // Keep the marginal-rate policy by replaying contenders before accepting them.
+  if (people.length === 2 && winner.spent > 0) {
+    const tRoom = rooms.get('taxpayer')!, sRoom = rooms.get('spouse')!;
+    const total = winner.spent;
+    const min = round2(Math.max(0, total - tRoom.fhsa - tRoom.rrsp));
+    const max = round2(Math.min(total, sRoom.fhsa + sRoom.rrsp));
+    type Trial = { share: number; result: CalculateResponse };
+    const trials = new Map<number, Trial>();
+    const evaluate = (share: number): Trial => {
+      share = Math.max(min, Math.min(max, round2(share)));
+      const previous = trials.get(share);
+      if (previous) return previous;
+      const t = round2(total - share);
+      const tFhsa = Math.min(t, tRoom.fhsa), sFhsa = Math.min(share, sRoom.fhsa);
+      const trial = withExtra(withExtra(req, 'taxpayer', tFhsa, round2(t - tFhsa)),
+        'spouse', sFhsa, round2(share - sFhsa));
+      const out = { share, result: calculateOptimizedHouseholdFromItems(trial, items) };
+      trials.set(share, out);
+      return out;
+    };
+    const width = max - min;
+    const points = 96;
+    const coarse = Array.from({length: points + 1}, (_, i) => evaluate(min + width * i / points));
+    evaluate(total / 2);
+    evaluate(winner.added.get('spouse')!.fhsa + winner.added.get('spouse')!.rrsp);
+    // Explicitly follow the signed refund crossing; tiny rounding discontinuities
+    // can make the closest equal-refund split differ from the exact midpoint.
+    const signedGap = (c: Trial) => c.result.taxpayer.refundOrOwing - c.result.spouse!.refundOrOwing;
+    for (let i = 1; i < coarse.length; i++) {
+      let left = coarse[i - 1], right = coarse[i];
+      if (signedGap(left) * signedGap(right) > 0) continue;
+      for (let j = 0; j < 12 && right.share - left.share > 0.01; j++) {
+        const dl = signedGap(left), dr = signedGap(right);
+        if (dl === 0 || dr === 0) break;
+        const center = evaluate(left.share + (right.share - left.share) * dl / (dl - dr));
+        if (center.share === left.share || center.share === right.share) break;
+        if (signedGap(center) * dl > 0) left = center; else right = center;
+      }
+      const center = [left, right].sort((a,b) => gap(a.result) - gap(b.result))[0];
+      for (const delta of [0.01,0.02,0.05,0.1,0.25,0.5,1,2]) {
+        evaluate(center.share - delta); evaluate(center.share + delta);
+      }
+    }
+    // Refine separated high-refund contenders (including boundaries).
+    const starts: Trial[] = [];
+    for (const trial of [...trials.values()].sort((a,b) => compareRefunds(a.result,b.result))) {
+      if (starts.length === 4) break;
+      if (starts.every(x => Math.abs(x.share - trial.share) > width / points)) starts.push(trial);
+    }
+    for (let center of starts) {
+      for (let delta = width / points / 2; delta >= 0.01; delta /= 2) {
+        center = [center, evaluate(center.share-delta), evaluate(center.share+delta)]
+          .sort((a,b) => compareRefunds(a.result,b.result))[0];
+      }
+    }
+    scenariosTested += trials.size;
+    for (const trial of [...trials.values()].sort((a,b) => compareRefunds(a.result,b.result))) {
+      if (compareRefunds(trial.result, winner.result) >= 0) break;
+      const targets = new Map<Who, number>([['taxpayer', round2(total-trial.share)], ['spouse', trial.share]]);
+      const plan = runPlan(people, stepSize, true, targets);
+      if (plan.spent === total && compareRefunds(plan.result,winner.result) < 0) {
+        winner = {...plan, stoppedBy: winner.stoppedBy};
+        break;
+      }
+    }
+    notes.push('New contributions were compared across both spouses’ feasible allocation range, with finer searches near the best refund and closest balance. Existing contributions stay with their owners.');
+  }
+  const { added, cash, spent, steps, stoppedBy } = winner;
 
   // Group consecutive steps with about the same rate for the same person into tiers.
   const tiers: AdviceStep[] = [];
@@ -193,8 +260,33 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
       : 'Your FHSA and RRSP room is used. Giving to charity also earns a credit, but every dollar given costs more than it saves, so it only makes sense if you were going to give anyway.';
   }
 
+  const current = {
+    taxpayerRrsp: req.taxpayer.deductions.rrspContributions,
+    taxpayerFhsa: req.taxpayer.deductions.fhsaContributions ?? 0,
+    spouseRrsp: req.spouse?.deductions.rrspContributions ?? 0,
+    spouseFhsa: req.spouse?.deductions.fhsaContributions ?? 0,
+  };
+  const refunds = (r: CalculateResponse) => ({
+    taxpayer: r.taxpayer.refundOrOwing, spouse: r.spouse!.refundOrOwing,
+    combined: r.household.refundOrOwing, separateBenefits: r.household.benefitsPaidSeparatelyTotal,
+  });
+  const projection = people.length === 2 ? {
+    current,
+    best: {
+      taxpayerRrsp: round2(current.taxpayerRrsp + added.get('taxpayer')!.rrsp),
+      taxpayerFhsa: round2(current.taxpayerFhsa + added.get('taxpayer')!.fhsa),
+      spouseRrsp: round2(current.spouseRrsp + added.get('spouse')!.rrsp),
+      spouseFhsa: round2(current.spouseFhsa + added.get('spouse')!.fhsa),
+    },
+    householdGain: round2(cash-startCash),
+    refundGain: round2(winner.result.household.refundOrOwing-baseRes.household.refundOrOwing),
+    currentRefunds: refunds(baseRes), bestRefunds: refunds(winner.result),
+    scenariosTested, notes: [],
+  } : undefined;
+
   return {
     suggestions,
+    projection,
     tiers,
     totalAmount: round2(spent),
     totalGain: round2(cash - startCash),
