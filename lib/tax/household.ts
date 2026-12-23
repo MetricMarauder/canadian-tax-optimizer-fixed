@@ -152,13 +152,20 @@ export function calculateOptimizedHouseholdFromItems(
 
   const totalChildCareExpenses =
     ctx.taxpayerBase.deductions.childCareExpenses + ctx.spouseBase.deductions.childCareExpenses;
+  // Start with the entered donation allocation, no optional transfers, and a
+  // legally eligible claimant for each family-wide claim.
+  const preferred = req.household.claimant;
+  const other = preferred === 'taxpayer' ? 'spouse' : 'taxpayer';
+  const person = (who: 'taxpayer' | 'spouse') => who === 'taxpayer' ? ctx.taxpayerBase : ctx.spouseBase;
+  const initialClaimant = (eligible: (p: PersonInput) => boolean): Claimant =>
+    eligible(person(preferred)) ? preferred : eligible(person(other)) ? other : null;
   const initialPlan: OptimizationPlan = {
     donationsClaimant: null,
     // CRA rule: the spouse with the lower net income generally must claim child care expenses
     // (exceptions such as full-time school, incarceration or infirmity are not modelled).
     childCareClaimant: totalChildCareExpenses > 0 ? lowerNetIncomeSpouse(ctx) : null,
-    benefitClaimant: req.household.claimant,
-    cwbClaimant: req.household.claimant,
+    benefitClaimant: initialClaimant(p => p.benefits.includeBenefitsEstimates),
+    cwbClaimant: initialClaimant(p => p.benefits.cwbEligible || p.benefits.cwbDisabilityEligible),
     personalAmountClaimant: req.household.claimant,
     disabilityTransferFrom: null,
     disabilityTransferFederalBase: 0,
@@ -167,6 +174,7 @@ export function calculateOptimizedHouseholdFromItems(
     tuitionTransferFromSpouse: 0,
   };
 
+  const before = evaluatePlan(initialPlan, ctx);
   const best = optimizePlan(initialPlan, ctx);
   const totalDonations = ctx.taxpayerBase.credits.donations + ctx.spouseBase.credits.donations;
   const totalChildCare =
@@ -185,6 +193,21 @@ export function calculateOptimizedHouseholdFromItems(
   const tuitionProvincialCreditTransferred = 0;
   const taxpayer = annotateReturnWithTransfers(best.taxpayer, best.plan, 'taxpayer');
   const spouse = annotateReturnWithTransfers(best.spouse, best.plan, 'spouse');
+  const refundSnapshot = (e: Evaluation) => ({
+    taxpayer: e.taxpayer.refundOrOwing, spouse: e.spouse.refundOrOwing,
+    combined: e.household.refundOrOwing, separateBenefits: e.household.benefitsPaidSeparatelyTotal,
+  });
+  // Use the selected claimants before optional transfers to explain the legal
+  // Schedule 11 limits; do not confuse a claimed credit with unused tuition.
+  const noTransfers = evaluatePlan({
+    ...best.plan, tuitionTransferFromTaxpayer: 0, tuitionTransferFromSpouse: 0,
+    disabilityTransferFrom: null, disabilityTransferFederalBase: 0, disabilityTransferProvincialBase: 0,
+  }, ctx);
+  const tuition = {
+    taxpayer: { reported: ctx.taxpayerBase.credits.tuitionFees, transferable: Math.min(ctx.tuitionTransferCap, computeTransferBaseCaps(ctx, ctx.taxpayerBase, noTransfers.taxpayer).tuition) },
+    spouse: { reported: ctx.spouseBase.credits.tuitionFees, transferable: Math.min(ctx.tuitionTransferCap, computeTransferBaseCaps(ctx, ctx.spouseBase, noTransfers.spouse).tuition) },
+  };
+
 
   return {
     year,
@@ -192,6 +215,7 @@ export function calculateOptimizedHouseholdFromItems(
     household: best.household,
     taxpayer,
     spouse,
+    filingOptimization: { before: refundSnapshot(before), after: refundSnapshot(best), scenariosTested: new Set(ctx.cache.values()).size, tuition },
     transferSummary: {
       tuitionTransferAmount,
       tuitionFederalCreditTransferred,
@@ -215,7 +239,7 @@ export function calculateOptimizedHouseholdFromItems(
       disabilityTransferFederalBase: best.plan.disabilityTransferFederalBase,
       disabilityTransferProvincialBase: best.plan.disabilityTransferProvincialBase,
       benefitClaimant: hasBenefitEligibility ? best.plan.benefitClaimant : null,
-      cwbClaimant: hasCwbEligibility ? best.plan.cwbClaimant : null,
+      cwbClaimant: hasCwbEligibility && (best.taxpayer.cwb.amount > 0 || best.spouse.cwb.amount > 0) ? best.plan.cwbClaimant : null,
     },
   };
 }
@@ -402,33 +426,37 @@ function optimizePlan(initialPlan: OptimizationPlan, ctx: OptimizationContext): 
     if (p.benefits.cwbEligible || p.benefits.cwbDisabilityEligible) cwb.push(who);
   }
 
-  const prepared = applyPlanBase(initialPlan, ctx);
-  const tpIncome = estimateNetIncome(buildUserContext(ctx, prepared.taxpayer));
-  const spIncome = estimateNetIncome(buildUserContext(ctx, prepared.spouse));
-  const personal: Claimant[] = [null];
-  for (const who of ['taxpayer', 'spouse'] as const) {
-    if (computeSpousalAmount(ctx, who, tpIncome, spIncome).claimant) personal.push(who);
-  }
+  // Normally the lower-net-income spouse must claim child care. At equal
+  // pre-child-care income, CRA allows the spouses to elect either claimant.
+  const childCare: Claimant[] = initialPlan.childCareClaimant &&
+    round2(netIncomeBeforeChildCare(ctx, taxpayer)) === round2(netIncomeBeforeChildCare(ctx, spouse))
+      ? ['taxpayer', 'spouse'] : [initialPlan.childCareClaimant];
 
   let best = evaluatePlan(initialPlan, ctx);
-  for (const donationsClaimant of donations) {
-    for (const benefitClaimant of benefits) {
-      for (const cwbClaimant of cwb) {
-        for (const personalAmountClaimant of personal) {
-          const plan = {
-            ...initialPlan, donationsClaimant, benefitClaimant, cwbClaimant, personalAmountClaimant,
-          };
-          const base = evaluatePlan(plan, ctx);
-          if (isBetter(base, best)) best = base;
-          // Derive legal transfer caps once for this combination from the actual pre-transfer
-          // tax, including spousal credits. Impossible transfers need no further evaluation.
-          const tpCaps = computeTransferBaseCaps(ctx, taxpayer, base.taxpayer);
-          const spCaps = computeTransferBaseCaps(ctx, spouse, base.spouse);
-          const transfers = disabilityCandidates(plan, tpCaps, spCaps);
-          for (const disability of transfers) {
-            for (const candidate of tuitionCandidates(disability, ctx, tpCaps, spCaps, base)) {
-              const next = evaluatePlan(candidate, ctx);
-              if (isBetter(next, best)) best = next;
+  for (const childCareClaimant of childCare) {
+    const prepared = applyPlanBase({...initialPlan, childCareClaimant}, ctx);
+    const tpIncome = estimateNetIncome(buildUserContext(ctx, prepared.taxpayer));
+    const spIncome = estimateNetIncome(buildUserContext(ctx, prepared.spouse));
+    const personal: Claimant[] = [null];
+    for (const who of ['taxpayer', 'spouse'] as const) {
+      if (computeSpousalAmount(ctx, who, tpIncome, spIncome).claimant) personal.push(who);
+    }
+    for (const donationsClaimant of donations) {
+      for (const benefitClaimant of benefits) {
+        for (const cwbClaimant of cwb) {
+          for (const personalAmountClaimant of personal) {
+            const plan = {
+              ...initialPlan, childCareClaimant, donationsClaimant, benefitClaimant, cwbClaimant, personalAmountClaimant,
+            };
+            const base = evaluatePlan(plan, ctx);
+            if (isBetter(base, best)) best = base;
+            const tpCaps = computeTransferBaseCaps(ctx, taxpayer, base.taxpayer);
+            const spCaps = computeTransferBaseCaps(ctx, spouse, base.spouse);
+            for (const disability of disabilityCandidates(plan, tpCaps, spCaps)) {
+              for (const candidate of tuitionCandidates(disability, ctx, tpCaps, spCaps, base)) {
+                const next = evaluatePlan(candidate, ctx);
+                if (isBetter(next, best)) best = next;
+              }
             }
           }
         }
@@ -447,12 +475,13 @@ function disabilityCandidates(
   // Test independently limited federal and provincial amounts, including the full legal cap.
   for (const [who, caps] of [['taxpayer', tp], ['spouse', sp]] as const) {
     if (caps.disabilityFederal <= 0 && caps.disabilityProvincial <= 0) continue;
-    for (const ratio of [0.25, 0.5, 0.75, 1]) {
+    for (const federalRatio of [0, 0.25, 0.5, 0.75, 1]) for (const provincialRatio of [0, 0.25, 0.5, 0.75, 1]) {
+      if (federalRatio === 0 && provincialRatio === 0) continue;
       out.push({
         ...plan,
         disabilityTransferFrom: who,
-        disabilityTransferFederalBase: round2(caps.disabilityFederal * ratio),
-        disabilityTransferProvincialBase: round2(caps.disabilityProvincial * ratio),
+        disabilityTransferFederalBase: round2(caps.disabilityFederal * federalRatio),
+        disabilityTransferProvincialBase: round2(caps.disabilityProvincial * provincialRatio),
       });
     }
   }

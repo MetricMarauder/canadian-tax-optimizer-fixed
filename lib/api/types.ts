@@ -81,7 +81,7 @@ export type HouseholdSettings = {
   tuitionTransferAmount?: number;
   /** Rent paid for the household's principal residence (OEPTC, B.C. renter's credit, Manitoba renters credit). */
   rentPaid?: number;
-  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no limit. */
+  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no additional contributions; omitted = unlimited planning. */
   savingsBudget?: number;
   /** Property tax paid for the household's principal residence (OEPTC). */
   propertyTaxPaid?: number;
@@ -227,6 +227,13 @@ export type CalculateResponse = {
   province: Province;
   taxpayer: ReturnResult;
   spouse?: ReturnResult;
+  /** Compare legally eligible filing arrangements without spending any more money. */
+  filingOptimization?: {
+    before: ContributionRefunds;
+    after: ContributionRefunds;
+    scenariosTested: number;
+    tuition: { taxpayer: { reported: number; transferable: number }; spouse: { reported: number; transferable: number } };
+  };
   transferSummary?: {
     tuitionTransferAmount: number;
     tuitionFederalCreditTransferred: number;

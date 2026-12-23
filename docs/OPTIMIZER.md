@@ -23,7 +23,7 @@ A normal `calculate()` request (see `lib/api/schema.ts`), the same fields as the
 
 | Field | Meaning |
 |---|---|
-| `household.savingsBudget` | Most new cash to put in RRSPs and FHSAs. 0 = no limit. `--budget` overrides it. |
+| `household.savingsBudget` | Most new cash to put in RRSPs and FHSAs. Explicit 0 = no new contributions; omit for unlimited planning. CLI `--budget 0` retains the legacy unlimited convention. |
 | `deductions.rrspDeductionLimit` | RRSP room. If 0, it's estimated at 18% of employment income (with a note). |
 | `deductions.fhsaEligible` | Has an FHSA or can open one. FHSA room assumes this year's $8,000. |
 
@@ -111,4 +111,4 @@ claimants together with unused tuition/disability transfer options. It selects t
 combined signed refund (an amount owing reduces it), then the smaller difference between returns,
 then higher separate benefits.
 
-The website shows projected refunds after the recommended **additional** RRSP/FHSA contributions beside the as-entered returns, including both refund gaps. Existing contributions remain with their owners. Only unused eligible tuition can transfer within the remaining Schedule 11 limit. The numerical allocation search covers the permitted interval and refines multiple contenders and refund crossings; it is bounded, not an exhaustive cent-by-cent proof of the optimum. The total contribution amount is established by the marginal-rate and budget policy before rebalancing.
+The website defaults to filing-only (blank or zero additional budget). It compares eligible existing claim arrangements, displays both signed refunds and the refund gap before and after optimization, and explains estimated tuition transfer limits. A positive additional budget opts into contribution planning. The website shows projected refunds after the recommended **additional** RRSP/FHSA contributions beside the as-entered returns, including both refund gaps. Existing contributions remain with their owners. Only unused eligible tuition can transfer within the remaining Schedule 11 limit. The numerical allocation search covers the permitted interval and refines multiple contenders and refund crossings; it is bounded, not an exhaustive cent-by-cent proof of the optimum. The total contribution amount is established by the marginal-rate and budget policy before rebalancing.

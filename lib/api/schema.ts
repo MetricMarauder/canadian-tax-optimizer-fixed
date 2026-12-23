@@ -68,8 +68,8 @@ const HouseholdSettingsSchema = z.object({
   rentPaid: z.number().min(0).default(0),
   propertyTaxPaid: z.number().min(0).default(0),
   northernOntario: z.boolean().default(false),
-  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no limit. */
-  savingsBudget: z.number().min(0).default(0),
+  /** Most the household could put in RRSPs and FHSAs this year, on top of what's entered. 0 = no additional contributions; omitted = unlimited planning. */
+  savingsBudget: z.number().min(0).optional(),
 });
 
 export const CalculateRequestSchema = z.object({
@@ -81,3 +81,4 @@ export const CalculateRequestSchema = z.object({
 });
 
 export type CalculateRequestParsed = z.infer<typeof CalculateRequestSchema>;
+

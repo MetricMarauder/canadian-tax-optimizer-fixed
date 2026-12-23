@@ -15,14 +15,14 @@ const person = (o: P = {}) => ({
   taxesWithheld: o.withheld ?? 15000,
 });
 
-const single = (o: P = {}, savingsBudget = 0) => ({
+const single = (o: P = {}, savingsBudget: number | undefined = undefined) => ({
   year: 2026,
   province: 'ON',
   household: { maritalStatus: 'single', savingsBudget },
   taxpayer: person(o),
 });
 
-const couple = (a: P, b: P, savingsBudget = 0) => ({
+const couple = (a: P, b: P, savingsBudget: number | undefined = undefined) => ({
   year: 2026,
   province: 'ON',
   household: { maritalStatus: 'married', savingsBudget },
@@ -101,3 +101,4 @@ describe('contribution plan', () => {
     expect(text).toMatch(/Superficial loss rule/);
   });
 });
+

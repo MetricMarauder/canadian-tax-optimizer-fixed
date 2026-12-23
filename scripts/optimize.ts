@@ -37,7 +37,7 @@ const bi = args.indexOf('--budget');
 if (bi >= 0) {
   const v = Number(args[bi + 1]);
   if (!Number.isFinite(v) || v < 0) usage('--budget needs a non-negative number (0 = no limit)');
-  request.household = { ...(request.household ?? {}), savingsBudget: v };
+  request.household = { ...(request.household ?? {}), savingsBudget: v === 0 ? undefined : v };
 }
 
 let req;
@@ -49,3 +49,4 @@ try {
 
 const result = planContributions(req, plan);
 console.log(args.includes('--json') ? JSON.stringify(result, null, 2) : formatPlan(result));
+

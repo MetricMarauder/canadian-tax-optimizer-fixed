@@ -151,7 +151,7 @@ function runJob(job: Job): Row[] {
   const rows: Row[] = [];
   for (const budget of budgets) {
     const t = Date.now();
-    const input = { ...req, household: { ...req.household, savingsBudget: budget } };
+    const input = { ...req, household: { ...req.household, savingsBudget: budget === 0 ? undefined : budget } };
     const r = planContributions(input, plan);
     const dir = join(outDir, 'runs', job.type.id);
     if (save) mkdirSync(dir, { recursive: true });
@@ -297,3 +297,4 @@ if (save) {
   console.log('\n' + md.join('\n'));
   console.log(`(${rows.length} runs in ${Math.round((Date.now() - started) / 1000)}s; nothing saved — add --save to keep files)`);
 }
+

@@ -80,12 +80,13 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
     );
   }
 
-  const budget = req.household.savingsBudget && req.household.savingsBudget > 0 ? req.household.savingsBudget : Infinity;
+  const budget = req.household.savingsBudget ?? Infinity;
   const totalRoom = [...rooms.values()].reduce((s, r) => s + r.fhsa + r.rrsp, 0);
   const stepSize = Math.max(500, Math.ceil(Math.min(totalRoom, budget) / 40 / 500) * 500);
 
   const baseRes = base ?? calculateOptimizedHouseholdFromItems(req, items);
   const startCash = householdCash(baseRes);
+  if (budget === 0) notes.unshift('Filing only: no additional contributions are suggested because your budget is $0.');
   const gap = refundGap;
 
   // Preserve the minimum marginal cash-back policy, but try multiple allocation paths

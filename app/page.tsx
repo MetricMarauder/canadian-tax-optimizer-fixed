@@ -338,7 +338,7 @@ function PersonFields({
         <Field label="Charitable donations">
           <MoneyInput value={person.donations} onChange={text('donations')} />
         </Field>
-        <Field label="Tuition fees" hint="Eligible amount from T2202">
+        <Field label="Current-year tuition fees" hint="Eligible current-year amount from T2202; carry-forward tuition is not modeled">
           <MoneyInput value={person.tuitionFees} onChange={text('tuitionFees')} />
         </Field>
         <Toggle
@@ -498,7 +498,7 @@ function transferLines(t: NonNullable<CalculateResponse['transferSummary']>): st
   const lines: string[] = [];
   if (t.tuitionNetTo && t.tuitionNetAmount > 0) {
     const from = t.tuitionNetTo === 'taxpayer' ? 'your spouse' : 'you';
-    lines.push(`${money(t.tuitionNetAmount)} of tuition moves from ${from} to ${who(t.tuitionNetTo)}.`);
+    lines.push(`${exactMoney(t.tuitionNetAmount)} of eligible current-year tuition transfers from ${from} to ${who(t.tuitionNetTo)} (Schedule 11 and Schedule 2 / line 32600).`);
   }
   if (t.personalAmountClaimant) lines.push(`The spouse amount is claimed by ${who(t.personalAmountClaimant)}.`);
   if (t.donationsClaimant) lines.push(`Donations are claimed by ${who(t.donationsClaimant)}.`);
@@ -672,6 +672,53 @@ function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'e
   );
 }
 
+function FilingCard({ result }: { result: CalculateResponse }) {
+  const filing = result.filingOptimization;
+  if (!filing || !result.transferSummary) return null;
+  const { before, after, tuition } = filing;
+  const gap = (r: typeof before) => Math.abs(r.taxpayer - r.spouse);
+  const gain = after.combined - before.combined;
+  const gapImproved = gap(before) - gap(after) > 0.005;
+  const transfers = transferLines(result.transferSummary);
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+      <h3 className="text-base font-semibold text-emerald-900">Tax return rebalancing — no new contributions</h3>
+      <p className="mt-1 text-sm text-emerald-800">
+        Compared {filing.scenariosTested} distinct supported filing arrangements, using only your existing income, deductions and credits.
+        {gain > 0.005 ? ` Combined refund improves by ${exactMoney(gain)}.`
+          : gapImproved ? ' The individual refund gap is reduced without reducing the combined refund.'
+          : ' No tested legal claim change improves the combined refund or makes an equally valuable refund more balanced.'}
+      </p>
+      <table className="mt-3 w-full text-sm">
+        <thead><tr className="text-left text-emerald-800">
+          <th scope="col" className="py-1 font-medium">Refund / owing</th>
+          <th scope="col" className="py-1 text-right font-medium">Before optimization</th>
+          <th scope="col" className="py-1 text-right font-medium">Optimized returns</th>
+        </tr></thead>
+        <tbody>
+          {(['taxpayer', 'spouse', 'combined'] as const).map(key => (
+            <tr key={key} className="border-t border-emerald-200">
+              <th scope="row" className="py-1.5 text-left font-medium text-emerald-900">{{ taxpayer:'You', spouse:'Your spouse', combined:'Combined refund' }[key]}</th>
+              <td className="py-1.5 text-right tabular-nums">{signedRefund(before[key])}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums">{signedRefund(after[key])}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-emerald-200"><th scope="row" className="py-1.5 text-left font-medium text-emerald-900">Individual refund gap</th><td className="py-1.5 text-right tabular-nums">{exactMoney(gap(before))}</td><td className="py-1.5 text-right font-semibold tabular-nums">{exactMoney(gap(after))}</td></tr>
+        </tbody>
+      </table>
+      <p className="mt-3 text-sm font-semibold text-emerald-900">Claims on the optimized returns</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-emerald-900">
+        {transfers.length ? transfers.map(line => <li key={line}>{line}</li>) : <li>No transferable or shared claim changes were selected.</li>}
+        {(['taxpayer', 'spouse'] as const).filter(k => tuition[k].reported > 0).map(k => <li key={k}>
+          {k === 'taxpayer' ? 'Your' : 'Your spouse’s'} reported tuition: {exactMoney(tuition[k].reported)}; estimated eligible transfer limit: {exactMoney(tuition[k].transferable)}. {tuition[k].transferable === 0 ? 'The student needs their own tuition claim first; no amount can transfer under the modeled Schedule 11 limit.' : 'Only eligible unused current-year tuition can transfer.'}
+        </li>)}
+        <li>Already-made RRSP and FHSA contributions and withholding stay with their owners. No extra money is required.</li>
+      </ul>
+      <p className="mt-2 text-xs text-emerald-800">Only supported, entered claims are modeled. Refund balance is a tie-breaker, not a reason to give up a household refund. Separate benefits are not part of the tax refund.</p>
+    </div>
+  );
+}
+
 function Results({
   result,
   split,
@@ -687,7 +734,6 @@ function Results({
 }) {
   const h = result.household;
   const refund = h.refundOrOwing >= 0;
-  const transfers = result.transferSummary ? transferLines(result.transferSummary) : [];
   const notes = result.taxpayer.provincial.notes;
 
   return (
@@ -712,20 +758,11 @@ function Results({
         </div>
       </div>
 
+      <FilingCard result={result} />
+
       <AdviceCard status={adviceStatus} advice={advice} couple={!!result.spouse} />
 
       <SplitCard status={splitStatus} split={split} />
-
-      {transfers.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-semibold text-slate-900">How we split claims between you</h3>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
-            {transfers.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       <div className={`grid gap-5 ${result.spouse ? 'lg:grid-cols-2' : ''}`}>
         <PersonResult title={result.spouse ? 'You' : 'Your return'} r={result.taxpayer} />
@@ -824,7 +861,7 @@ export default function HomePage() {
     try {
       const res = calculate(request);
       setResult(res);
-      if (adviceWorker.current) {
+      if (adviceWorker.current && (request.household.savingsBudget ?? 0) > 0) {
         setAdviceStatus('running');
         adviceWorker.current.postMessage({ id: adviceRequestId.current, request });
       }
@@ -914,8 +951,8 @@ export default function HomePage() {
             <MoneyInput value={household.propertyTaxPaid} onChange={(v) => setH('propertyTaxPaid', v)} />
           </Field>
           <Field
-            label="Most you could still put in RRSPs or FHSAs"
-            hint="Household total, on top of what you enter below. Leave blank for no limit"
+            label="Additional RRSP/FHSA budget (optional)"
+            hint="Leave blank or enter $0 to optimize only existing tax return claims. Enter a positive amount only to model new contributions."
           >
             <MoneyInput value={household.savingsBudget} onChange={(v) => setH('savingsBudget', v)} />
           </Field>
@@ -944,7 +981,7 @@ export default function HomePage() {
         <Card
           step={3}
           title="Your spouse or partner"
-          subtitle="We split credits between you automatically to get the biggest combined refund"
+          subtitle="We compare eligible existing claims to maximize the combined refund and minimize the gap on ties"
         >
           <PersonFields person={spouse} setPerson={setSpouse} isSpouse />
         </Card>

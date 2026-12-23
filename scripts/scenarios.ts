@@ -56,7 +56,7 @@ for (const sc of spec.scenarios) {
   const { plan = {}, ...request } = merge(spec.base, sc.patch ?? {});
   const budgets = sc.budgets ?? spec.budgets ?? [request.household?.savingsBudget ?? 0];
   for (const budget of budgets) {
-    const req = parseCalculateRequest(merge(request, { household: { savingsBudget: budget } }));
+    const req = parseCalculateRequest(merge(request, { household: { savingsBudget: budget === 0 ? undefined : budget } }));
     const t = Date.now();
     const r = planContributions(req, plan);
     const name = budgets.length > 1 ? `${slug(sc.name)}@${budget}` : slug(sc.name);
@@ -109,3 +109,4 @@ if (save) {
       .join('\n')
   );
 }
+
