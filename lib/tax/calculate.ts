@@ -1,6 +1,7 @@
 import { taxFromBrackets } from '@/lib/tax/brackets';
 import { DEFAULT_YEAR, getConfig, getProvince, type ProvinceCode } from '@/lib/tax/config';
-import { computePayroll, formatPct, grossedUpEligibleDividends, round2, totalIncome } from '@/lib/tax/income';
+import { reconcileEmploymentPayroll } from '@/lib/tax/payrollReturn';
+import { formatPct, grossedUpEligibleDividends, round2, totalIncome } from '@/lib/tax/income';
 import { computeProvincial } from '@/lib/tax/provincial';
 import type {
   AppliedItem,
@@ -66,6 +67,7 @@ export function calculateFromItems(req: IndividualRequest, items: RuleItem[]): R
     credits: req.credits,
     benefits: req.benefits,
     taxesWithheld: req.taxesWithheld,
+    payrollSlips: req.payrollSlips,
   };
 
   return calculateTaxFromItems(person, req.maritalStatus, req.spouseNetIncome ?? 0, items, {
@@ -89,10 +91,14 @@ export function buildContext(
   maritalStatus: MaritalStatus,
   spouseNetIncome: number,
   overrides?: CalculationOverrides
-): UserContext {
+): UserContext & { payroll: ReturnType<typeof reconcileEmploymentPayroll> } {
+  const config = getConfig(overrides?.year ?? DEFAULT_YEAR);
+  const province = (person.province ?? 'ON') as ProvinceCode;
+  const payroll = reconcileEmploymentPayroll(config, province, person.age, person.income.employment, person.payrollSlips);
   return {
-    config: getConfig(overrides?.year ?? DEFAULT_YEAR),
-    province: (person.province ?? 'ON') as ProvinceCode,
+    config,
+    province,
+    payroll,
     age: person.age,
     maritalStatus,
     spouseNetIncome,
@@ -133,12 +139,15 @@ export function calculateTaxFromItems(
   const explanation = engine.explanation;
   const fedRate = cfg.federal.lowestRate;
 
+
   // --- Income & deductions ---------------------------------------------------------------
-  const payroll = computePayroll(cfg, person.income.employment, ctx.province);
+  const payroll = ctx.payroll;
+  const cppSource = payroll.cppReconciled ? 'reconciled from T4 totals' : 'estimated from employment income';
+  const eiSource = payroll.eiReconciled ? 'reconciled from T4 totals' : 'estimated from employment income';
   const deductionsApplied: AppliedItem[] = [...engine.deductionsApplied];
   if (payroll.cppEnhanced > 0) {
     deductionsApplied.push({
-      name: `Deduction for ${isQuebec ? 'QPP' : 'CPP'} enhanced contributions on employment income (estimated)`,
+      name: `Deduction for ${isQuebec ? 'QPP' : 'CPP'} enhanced contributions on employment income${payroll.cppReconciled ? '' : ' (estimated)'}`,
       amount: payroll.cppEnhanced,
       lineForm: 'Line 22215',
       jurisdiction: 'Federal',
@@ -146,7 +155,7 @@ export function calculateTaxFromItems(
     });
   }
   annotate(explanation, 'deduction for cpp qpp enhanced contributions on employment income', 'Federal', payroll.cppEnhanced,
-    'Estimated from employment income (1% enhanced contribution + second additional contribution).');
+    `Enhanced contributions (first and second additional), ${cppSource}.`);
 
   const deductionsTotal = sum(deductionsApplied.map((d) => d.amount));
   const taxableIncome = round2(Math.max(0, totalIncome(cfg, person.income) - deductionsTotal));
@@ -158,13 +167,13 @@ export function calculateTaxFromItems(
     .filter((c) => c.amount > 0)
     .map((c) => ({ name: c.name, amount: c.amount, lineForm: c.lineForm, jurisdiction: 'Federal' }));
   const pensionPlan = isQuebec ? 'QPP' : 'CPP';
-  pushCredit(federalCredits, `${pensionPlan} contributions through employment (estimated)`, 'Line 30800', payroll.cppBase * fedRate);
-  pushCredit(federalCredits, 'Employment insurance premiums through employment (estimated)', 'Line 31200', payroll.ei * fedRate);
+  pushCredit(federalCredits, `${pensionPlan} contributions through employment${payroll.cppReconciled ? '' : ' (estimated)'}`, 'Line 30800', payroll.cppBase * fedRate);
+  pushCredit(federalCredits, `Employment insurance premiums through employment${payroll.eiReconciled ? '' : ' (estimated)'}`, 'Line 31200', payroll.ei * fedRate);
   pushCredit(federalCredits, 'QPIP premiums through employment (estimated)', 'Line 31205', payroll.qpip * fedRate);
   annotate(explanation, 'cpp qpp contributions through employment', 'Federal', payroll.cppBase * fedRate,
-    `Base ${pensionPlan} $${payroll.cppBase} × ${formatPct(fedRate)} (estimated from employment income).`);
+    `Base ${pensionPlan} $${payroll.cppBase} × ${formatPct(fedRate)} (${cppSource}).`);
   annotate(explanation, 'employment insurance premiums through employment', 'Federal', payroll.ei * fedRate,
-    `EI premiums $${payroll.ei} × ${formatPct(fedRate)} (estimated from employment income).`);
+    `EI premiums $${payroll.ei} × ${formatPct(fedRate)} (${eiSource}).`);
   for (const extra of overrides?.extraCredits?.federal ?? []) federalCredits.push(extra);
 
   const federalDtc = round2(grossedUpDividends * cfg.federal.dividendTaxCredit.eligibleRate);
@@ -197,6 +206,8 @@ export function calculateTaxFromItems(
 
   // --- Totals --------------------------------------------------------------------------------
   const refundableApplied = [...engine.refundableCreditsAndBenefitsApplied, ...provincial.refundable];
+  pushCredit(refundableApplied, 'CPP overpayment', 'Line 44800', payroll.cppOverpayment);
+  pushCredit(refundableApplied, 'EI premium overpayment', 'Line 45000', payroll.eiOverpayment);
   const benefitsApplied = [...engine.benefitsPaidSeparately, ...provincial.benefits];
   const refundableTotal = round2(sum(refundableApplied.map((r) => r.amount)));
   const benefitsPaidSeparatelyTotal = round2(sum(benefitsApplied.map((r) => r.amount)));
@@ -251,6 +262,8 @@ export function calculateTaxFromItems(
       cppEnhancedDeduction: payroll.cppEnhanced,
       eiPremiums: payroll.ei,
       qpipPremiums: payroll.qpip,
+      cppOverpayment: payroll.cppOverpayment,
+      eiOverpayment: payroll.eiOverpayment,
     },
     federal,
     provincial: {

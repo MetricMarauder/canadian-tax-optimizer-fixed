@@ -69,6 +69,13 @@ const PersonInputSchema = z.object({
   credits: PersonCreditsSchema,
   benefits: PersonBenefitsSchema,
   taxesWithheld: z.number().min(0).default(0),
+  payrollSlips: z.object({
+    cpp: z.number().finite().nonnegative().optional(),
+    cpp2: z.number().finite().nonnegative().optional(),
+    ei: z.number().finite().nonnegative().optional(),
+    pensionableEarnings: z.number().finite().nonnegative().optional(),
+    insurableEarnings: z.number().finite().nonnegative().optional(),
+  }).optional(),
 });
 
 const HouseholdSettingsSchema = z.object({

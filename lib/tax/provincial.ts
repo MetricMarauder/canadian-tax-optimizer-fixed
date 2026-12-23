@@ -96,10 +96,10 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
   }
 
   if (!isQuebec) {
-    push(`CPP contributions (${name}, estimated)`, payroll.cppBase * rate, undefined, 'cpp qpp contributions',
-      `Base CPP $${payroll.cppBase} × ${formatPct(rate)} (estimated from employment income).`);
-    push(`EI premiums (${name}, estimated)`, payroll.ei * rate, undefined, 'employment insurance premiums',
-      `EI premiums $${payroll.ei} × ${formatPct(rate)} (estimated from employment income).`);
+    push(`CPP contributions (${name}${ctx.payroll?.cppReconciled ? '' : ', estimated'})`, payroll.cppBase * rate, undefined, 'cpp qpp contributions',
+      `Base CPP $${payroll.cppBase} × ${formatPct(rate)} (${ctx.payroll?.cppReconciled ? 'reconciled from T4 totals' : 'estimated from employment income'}).`);
+    push(`EI premiums (${name}${ctx.payroll?.eiReconciled ? '' : ', estimated'})`, payroll.ei * rate, undefined, 'employment insurance premiums',
+      `EI premiums $${payroll.ei} × ${formatPct(rate)} (${ctx.payroll?.eiReconciled ? 'reconciled from T4 totals' : 'estimated from employment income'}).`);
   }
 
   if (prov.canadaEmploymentAmount) {

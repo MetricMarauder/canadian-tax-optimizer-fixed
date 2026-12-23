@@ -293,7 +293,7 @@ export function normalizeKey(name: string): string {
 export function estimateNetIncome(ctx: UserContext, allowNegative = false): number {
   // Total income (eligible dividends grossed up) less the deductions we model, including the
   // enhanced CPP deduction (line 22215) computed from employment income.
-  const income = totalIncome(ctx.config, ctx.income) - computePayroll(ctx.config, ctx.income.employment, ctx.province).cppEnhanced;
+  const income = totalIncome(ctx.config, ctx.income) - (ctx.payroll ?? computePayroll(ctx.config, ctx.income.employment, ctx.province)).cppEnhanced;
   // Deductions: only those we model in engine A
   const rrsp = IMPLEMENTED_RULES['rrsp deduction'](ctx).amount;
   const fhsa = IMPLEMENTED_RULES['fhsa deduction'](ctx).amount;
