@@ -63,7 +63,9 @@ describe('CWB filing payment and RRSP threshold', () => {
     const r = couple(a, p(25000));
     const winner = [r.taxpayer, r.spouse!].find(x => x.cwb.basicAmount > 0)!;
     expect(winner.cwb.amount).toBe(215);
-    expect(winner.cwb.reason).toContain('line 22');
+    for (const value of ['$16,740 (line 20)', '$2,813 (line 21)', '$2,813 (line 22)', '$17,320 (lines 23–25)']) {
+      expect(winner.cwb.reason).toContain(value);
+    }
     expect(winner.cwb.reason).toContain('line 27');
     expect(winner.cwb.reason).toContain('$2,598');
   });
