@@ -50,7 +50,6 @@ type Evaluation = {
   personalAmountClaimant: Claimant;
   personalAmountFederalCredit: number;
   personalAmountProvincialCredit: number;
-  score: number;
 };
 
 type OptimizationContext = {
@@ -386,133 +385,107 @@ function federalBasicPersonalAmountBase(cfg: TaxYearConfig, netIncome: number): 
   return round2(b.base - frac * (b.base - b.min));
 }
 
+/**
+ * Compare the Cartesian product of applicable claimants, rather than greedily changing
+ * one claimant at a time. Tuition and disability transfers are then tested together for
+ * each claimant combination: moving a donation can change how much tuition is unused.
+ */
 function optimizePlan(initialPlan: OptimizationPlan, ctx: OptimizationContext): Evaluation {
+  const taxpayer = ctx.taxpayerBase;
+  const spouse = ctx.spouseBase;
+  const donations: Claimant[] = taxpayer.credits.donations + spouse.credits.donations > 0
+    ? [null, 'taxpayer', 'spouse'] : [null];
+  const benefits: Claimant[] = [null];
+  const cwb: Claimant[] = [null];
+  for (const [who, p] of [['taxpayer', taxpayer], ['spouse', spouse]] as const) {
+    if (p.benefits.includeBenefitsEstimates) benefits.push(who);
+    if (p.benefits.cwbEligible || p.benefits.cwbDisabilityEligible) cwb.push(who);
+  }
+
+  const prepared = applyPlanBase(initialPlan, ctx);
+  const tpIncome = estimateNetIncome(buildUserContext(ctx, prepared.taxpayer));
+  const spIncome = estimateNetIncome(buildUserContext(ctx, prepared.spouse));
+  const personal: Claimant[] = [null];
+  for (const who of ['taxpayer', 'spouse'] as const) {
+    if (computeSpousalAmount(ctx, who, tpIncome, spIncome).claimant) personal.push(who);
+  }
+
   let best = evaluatePlan(initialPlan, ctx);
-
-  for (let pass = 0; pass < 4; pass++) {
-    const startKey = planKey(best.plan);
-
-    best = pickBest(
-      best,
-      [
-        { ...best.plan, donationsClaimant: null },
-        { ...best.plan, donationsClaimant: 'taxpayer' },
-        { ...best.plan, donationsClaimant: 'spouse' },
-      ],
-      ctx
-    );
-
-
-    best = pickBest(
-      best,
-      [
-        { ...best.plan, benefitClaimant: null },
-        { ...best.plan, benefitClaimant: 'taxpayer' },
-        { ...best.plan, benefitClaimant: 'spouse' },
-      ],
-      ctx
-    );
-
-    best = pickBest(
-      best,
-      [
-        { ...best.plan, cwbClaimant: null },
-        { ...best.plan, cwbClaimant: 'taxpayer' },
-        { ...best.plan, cwbClaimant: 'spouse' },
-      ],
-      ctx
-    );
-
-    best = pickBest(
-      best,
-      [
-        { ...best.plan, personalAmountClaimant: null },
-        { ...best.plan, personalAmountClaimant: 'taxpayer' },
-        { ...best.plan, personalAmountClaimant: 'spouse' },
-      ],
-      ctx
-    );
-
-    best = pickBest(best, disabilityCandidates(best.plan, ctx), ctx);
-    best = pickBest(best, tuitionCandidates(best.plan, ctx), ctx);
-
-    if (planKey(best.plan) === startKey) break;
+  for (const donationsClaimant of donations) {
+    for (const benefitClaimant of benefits) {
+      for (const cwbClaimant of cwb) {
+        for (const personalAmountClaimant of personal) {
+          const plan = {
+            ...initialPlan, donationsClaimant, benefitClaimant, cwbClaimant, personalAmountClaimant,
+          };
+          const base = evaluatePlan(plan, ctx);
+          if (isBetter(base, best)) best = base;
+          // Derive legal transfer caps once for this combination from the actual pre-transfer
+          // tax, including spousal credits. Impossible transfers need no further evaluation.
+          const tpCaps = computeTransferBaseCaps(ctx, taxpayer, base.taxpayer);
+          const spCaps = computeTransferBaseCaps(ctx, spouse, base.spouse);
+          const transfers = disabilityCandidates(plan, tpCaps, spCaps);
+          for (const disability of transfers) {
+            for (const candidate of tuitionCandidates(disability, ctx, tpCaps, spCaps, base)) {
+              const next = evaluatePlan(candidate, ctx);
+              if (isBetter(next, best)) best = next;
+            }
+          }
+        }
+      }
+    }
   }
-
   return best;
 }
 
-function disabilityCandidates(plan: OptimizationPlan, ctx: OptimizationContext): OptimizationPlan[] {
-  const out: OptimizationPlan[] = [
-    {
-      ...plan,
-      disabilityTransferFrom: null,
-      disabilityTransferFederalBase: 0,
-      disabilityTransferProvincialBase: 0,
-    },
-  ];
-  const ratios = [0.25, 0.5, 0.75, 1];
-
-  if (ctx.taxpayerBase.credits.hasDisabilityDTC) {
-    for (const ratio of ratios) {
+function disabilityCandidates(
+  plan: OptimizationPlan, tp: TransferBaseCaps, sp: TransferBaseCaps
+): OptimizationPlan[] {
+  const out: OptimizationPlan[] = [{
+    ...plan, disabilityTransferFrom: null, disabilityTransferFederalBase: 0, disabilityTransferProvincialBase: 0,
+  }];
+  // Test independently limited federal and provincial amounts, including the full legal cap.
+  for (const [who, caps] of [['taxpayer', tp], ['spouse', sp]] as const) {
+    if (caps.disabilityFederal <= 0 && caps.disabilityProvincial <= 0) continue;
+    for (const ratio of [0.25, 0.5, 0.75, 1]) {
       out.push({
         ...plan,
-        disabilityTransferFrom: 'taxpayer',
-        disabilityTransferFederalBase: round2(ctx.cfg.federal.disabilityAmount * ratio),
-        disabilityTransferProvincialBase: round2(ctx.prov.disabilityAmount * ratio),
+        disabilityTransferFrom: who,
+        disabilityTransferFederalBase: round2(caps.disabilityFederal * ratio),
+        disabilityTransferProvincialBase: round2(caps.disabilityProvincial * ratio),
       });
     }
   }
+  return out;
+}
 
-  if (ctx.spouseBase.credits.hasDisabilityDTC) {
-    for (const ratio of ratios) {
+function tuitionCandidates(
+  plan: OptimizationPlan, ctx: OptimizationContext, tp: TransferBaseCaps, sp: TransferBaseCaps,
+  base: Evaluation
+): OptimizationPlan[] {
+  const out: OptimizationPlan[] = [{ ...plan, tuitionTransferFromTaxpayer: 0, tuitionTransferFromSpouse: 0 }];
+  for (const [who, caps, recipient] of [
+    ['taxpayer', tp, base.spouse], ['spouse', sp, base.taxpayer],
+  ] as const) {
+    const max = Math.min(ctx.tuitionTransferCap, caps.tuition);
+    if (max <= 0) continue;
+    const useful = Math.max(0, recipient.federal.taxBeforeCredits - recipient.federal.nonRefundableCreditsTotal);
+    const disabilityIncoming = plan.disabilityTransferFrom === who
+      ? plan.disabilityTransferFederalBase * ctx.cfg.federal.lowestRate : 0;
+    const exact = Math.min(max, Math.max(0, round2((useful - disabilityIncoming) / ctx.cfg.federal.lowestRate)));
+    // Federal credit is linear up to the recipient's remaining federal tax. Include the
+    // exact useful amount so an equal refund needn't waste the student's carry-forward.
+    const amounts = new Set([max, exact]);
+    for (const amount of amounts) {
+      if (amount <= 0) continue;
       out.push({
         ...plan,
-        disabilityTransferFrom: 'spouse',
-        disabilityTransferFederalBase: round2(ctx.cfg.federal.disabilityAmount * ratio),
-        disabilityTransferProvincialBase: round2(ctx.prov.disabilityAmount * ratio),
+        tuitionTransferFromTaxpayer: who === 'taxpayer' ? amount : 0,
+        tuitionTransferFromSpouse: who === 'spouse' ? amount : 0,
       });
     }
   }
-
   return out;
-}
-
-function tuitionCandidates(plan: OptimizationPlan, ctx: OptimizationContext): OptimizationPlan[] {
-  const maxTaxpayerToSpouse = Math.min(ctx.taxpayerBase.credits.tuitionFees, ctx.tuitionTransferCap);
-  const maxSpouseToTaxpayer = Math.min(ctx.spouseBase.credits.tuitionFees, ctx.tuitionTransferCap);
-  const out: OptimizationPlan[] = [
-    { ...plan, tuitionTransferFromTaxpayer: 0, tuitionTransferFromSpouse: 0 },
-  ];
-
-  for (const amount of generateAmountCandidates(maxTaxpayerToSpouse)) {
-    if (amount <= 0) continue;
-    out.push({
-      ...plan,
-      tuitionTransferFromTaxpayer: amount,
-      tuitionTransferFromSpouse: 0,
-    });
-  }
-
-  for (const amount of generateAmountCandidates(maxSpouseToTaxpayer)) {
-    if (amount <= 0) continue;
-    out.push({
-      ...plan,
-      tuitionTransferFromTaxpayer: 0,
-      tuitionTransferFromSpouse: amount,
-    });
-  }
-
-  return out;
-}
-
-function pickBest(current: Evaluation, candidates: OptimizationPlan[], ctx: OptimizationContext): Evaluation {
-  let best = current;
-  for (const candidate of candidates) {
-    const next = evaluatePlan(candidate, ctx);
-    if (isBetter(next, best)) best = next;
-  }
-  return best;
 }
 
 function evaluatePlan(plan: OptimizationPlan, ctx: OptimizationContext): Evaluation {
@@ -528,19 +501,22 @@ function evaluatePlan(plan: OptimizationPlan, ctx: OptimizationContext): Evaluat
   const taxpayerSpouseNetIncome = spouseNetIncome;
   const spouseSpouseNetIncome = taxpayerNetIncome;
 
+  const spousal = computeSpousalAmount(ctx, requested.personalAmountClaimant, taxpayerNetIncome, spouseNetIncome);
+  const taxpayerExtra = spousalExtraCredits(ctx, spousal, 'taxpayer');
+  const spouseExtra = spousalExtraCredits(ctx, spousal, 'spouse');
   const taxpayerBeforeTransfers = calculateTaxFromItems(
     basePrepared.taxpayer,
     ctx.maritalStatus,
     taxpayerSpouseNetIncome,
     ctx.items,
-    basePrepared.taxpayerOverrides
+    { ...basePrepared.taxpayerOverrides, extraCredits: taxpayerExtra }
   );
   const spouseBeforeTransfers = calculateTaxFromItems(
     basePrepared.spouse,
     ctx.maritalStatus,
     spouseSpouseNetIncome,
     ctx.items,
-    basePrepared.spouseOverrides
+    { ...basePrepared.spouseOverrides, extraCredits: spouseExtra }
   );
 
   const normalized = constrainTransfersToUnused(
@@ -558,26 +534,16 @@ function evaluatePlan(plan: OptimizationPlan, ctx: OptimizationContext): Evaluat
   }
 
   const prepared = applyPlanTransfers(basePrepared, normalized);
-  const spousal = computeSpousalAmount(
-    ctx,
-    normalized.personalAmountClaimant,
-    taxpayerNetIncome,
-    spouseNetIncome
-  );
-  const taxpayer = calculateTaxFromItems(
-    prepared.taxpayer,
-    ctx.maritalStatus,
-    taxpayerSpouseNetIncome,
-    ctx.items,
-    { ...prepared.taxpayerOverrides, extraCredits: spousalExtraCredits(ctx, spousal, 'taxpayer') }
-  );
-  const spouse = calculateTaxFromItems(
-    prepared.spouse,
-    ctx.maritalStatus,
-    spouseSpouseNetIncome,
-    ctx.items,
-    { ...prepared.spouseOverrides, extraCredits: spousalExtraCredits(ctx, spousal, 'spouse') }
-  );
+  const hasTransfers = normalized.disabilityTransferFrom !== null ||
+    normalized.tuitionTransferFromTaxpayer > 0 || normalized.tuitionTransferFromSpouse > 0;
+  const taxpayer = hasTransfers ? calculateTaxFromItems(
+    prepared.taxpayer, ctx.maritalStatus, taxpayerSpouseNetIncome, ctx.items,
+    { ...prepared.taxpayerOverrides, extraCredits: taxpayerExtra }
+  ) : taxpayerBeforeTransfers;
+  const spouse = hasTransfers ? calculateTaxFromItems(
+    prepared.spouse, ctx.maritalStatus, spouseSpouseNetIncome, ctx.items,
+    { ...prepared.spouseOverrides, extraCredits: spouseExtra }
+  ) : spouseBeforeTransfers;
   const household = combineHousehold(taxpayer, spouse);
 
   const evaluated: Evaluation = {
@@ -588,8 +554,6 @@ function evaluatePlan(plan: OptimizationPlan, ctx: OptimizationContext): Evaluat
     personalAmountClaimant: spousal.claimant,
     personalAmountFederalCredit: spousal.federalCredit,
     personalAmountProvincialCredit: spousal.provincialCredit,
-    // Household cash outcome: refund on the returns plus benefits CRA pays separately.
-    score: round2(household.refundOrOwing + household.benefitsPaidSeparatelyTotal),
   };
   ctx.cache.set(requestedKey, evaluated);
   ctx.cache.set(key, evaluated);
@@ -832,7 +796,10 @@ function computeTransferBaseCaps(ctx: OptimizationContext, person: PersonInput, 
   const federalUnused = computeUnusedTransferBases(result.federal, federalSplit, ctx.cfg.federal.lowestRate);
   const provincialUnused = computeUnusedTransferBases(result.provincial, provincialSplit, ctx.prov.lowestRate);
 
-  const tuitionCaps = [person.credits.tuitionFees, federalUnused.tuitionBase];
+  // Schedule 11: the $5,000 transfer ceiling is reduced by the student's own
+  // required current-year tuition claim, not merely limited to unused tuition.
+  const tuitionUsed = Math.max(0, round2(person.credits.tuitionFees - federalUnused.tuitionBase));
+  const tuitionCaps = [person.credits.tuitionFees, federalUnused.tuitionBase, Math.max(0, TUITION_TRANSFER_MAX - tuitionUsed)];
   // A provincial tuition transfer only applies if a provincial tuition credit exists in the model.
   if (provincialSplit.tuition > 0) tuitionCaps.push(provincialUnused.tuitionBase);
   const tuition = round2(Math.max(0, Math.min(...tuitionCaps)));
@@ -916,12 +883,16 @@ function normalizePlan(plan: OptimizationPlan, ctx: OptimizationContext): Optimi
 }
 
 function isBetter(candidate: Evaluation, current: Evaluation): boolean {
-  const delta = candidate.score - current.score;
-  if (delta > 0.005) return true;
-  if (Math.abs(delta) <= 0.005) {
-    return planComplexity(candidate.plan) + 0.001 < planComplexity(current.plan);
-  }
-  return false;
+  // Refunds are signed: a balance owing reduces the combined refund. Never trade
+  // even one cent of refund for a more even-looking pair of returns.
+  const refundDelta = round2(candidate.household.refundOrOwing - current.household.refundOrOwing);
+  if (refundDelta !== 0) return refundDelta > 0;
+  const benefitsDelta = round2(candidate.household.benefitsPaidSeparatelyTotal - current.household.benefitsPaidSeparatelyTotal);
+  if (benefitsDelta !== 0) return benefitsDelta > 0;
+  const gap = (e: Evaluation) => round2(Math.abs(e.taxpayer.refundOrOwing - e.spouse.refundOrOwing));
+  const gapDelta = round2(gap(candidate) - gap(current));
+  if (gapDelta !== 0) return gapDelta < 0;
+  return planComplexity(candidate.plan) + 0.001 < planComplexity(current.plan);
 }
 
 function planComplexity(plan: OptimizationPlan): number {
@@ -953,16 +924,6 @@ function planKey(plan: OptimizationPlan): string {
     plan.tuitionTransferFromTaxpayer.toFixed(2),
     plan.tuitionTransferFromSpouse.toFixed(2),
   ].join('|');
-}
-
-function generateAmountCandidates(max: number): number[] {
-  if (max <= 0) return [0];
-  const step = max <= 1000 ? 50 : max <= 5000 ? 100 : max <= 20000 ? 250 : 500;
-  const out = new Set<number>([0, round2(max)]);
-  for (let amount = step; amount < max; amount += step) {
-    out.add(round2(amount));
-  }
-  return [...out].sort((a, b) => a - b);
 }
 
 function resolveTuitionTransferCap(req: CalculateRequest): number {
@@ -1001,3 +962,4 @@ function buildUserContext(ctx: OptimizationContext, person: PersonInput): UserCo
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+

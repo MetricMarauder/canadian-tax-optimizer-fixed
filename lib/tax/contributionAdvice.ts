@@ -8,8 +8,8 @@ import { FHSA_ANNUAL_LIMIT, householdCash } from '@/lib/tax/contributionSplit';
 /**
  * How much more to put in an FHSA or RRSP this year, and who should deduct it.
  *
- * Starts from what the household entered and adds deductions in steps, each step going to the
- * person whose next dollar brings back the most refund plus benefits. Within a person the FHSA
+ * Starts from what the household entered and tries several allocation paths, adding deductions
+ * in steps and comparing the final combined refund. Within a person the FHSA
  * goes first: the deduction is the same, and FHSA money comes out tax-free for a first home.
  * It stops when room runs out, when the household's budget (if given) is used, or when the next
  * step would bring back less than the lowest tax rate, because past that point the deduction is
@@ -84,53 +84,79 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
   const totalRoom = [...rooms.values()].reduce((s, r) => s + r.fhsa + r.rrsp, 0);
   const stepSize = Math.max(500, Math.ceil(Math.min(totalRoom, budget) / 40 / 500) * 500);
 
-  const added = new Map<Who, { fhsa: number; rrsp: number }>(people.map((w) => [w, { fhsa: 0, rrsp: 0 }]));
-  let current = req;
   const baseRes = base ?? calculateOptimizedHouseholdFromItems(req, items);
   const startCash = householdCash(baseRes);
-  let cash = startCash;
-  let spent = 0;
-  const steps: AdviceStep[] = [];
-  let stoppedBy: ContributionAdvice['stoppedBy'] = 'room';
+  const gap = (r: CalculateResponse) => r.spouse
+    ? round2(Math.abs(r.taxpayer.refundOrOwing - r.spouse.refundOrOwing)) : 0;
 
-  for (;;) {
-    let best: { who: Who; fhsa: number; rrsp: number; cash: number; rate: number; req: CalculateRequest } | null = null;
-    for (const who of people) {
-      const room = rooms.get(who)!;
-      const a = added.get(who)!;
-      const fhsaLeft = room.fhsa - a.fhsa;
-      const rrspLeft = room.rrsp - a.rrsp;
-      const amount = Math.min(stepSize, fhsaLeft + rrspLeft, budget - spent);
-      if (amount < 1) continue;
-      const fhsa = Math.min(amount, Math.max(0, fhsaLeft));
-      const rrsp = amount - fhsa;
-      const trial = withExtra(current, who, fhsa, rrsp);
-      const trialCash = householdCash(calculateOptimizedHouseholdFromItems(trial, items));
-      const rate = (trialCash - cash) / amount;
-      if (!best || rate > best.rate + 1e-9) best = { who, fhsa, rrsp, cash: trialCash, rate, req: trial };
+  // Preserve the minimum marginal cash-back policy, but try multiple allocation paths
+  // and compare their actual final combined refunds. A greedy step can otherwise
+  // commit the entire budget to the first spouse on a marginal-rate plateau.
+  function runPlan(order: Who[], step: number, refundFirst: boolean) {
+    const added = new Map<Who, { fhsa: number; rrsp: number }>(people.map(w => [w, { fhsa: 0, rrsp: 0 }]));
+    let current = req;
+    let result = baseRes;
+    let cash = startCash;
+    let spent = 0;
+    const steps: AdviceStep[] = [];
+    let stoppedBy: ContributionAdvice['stoppedBy'] = 'room';
+    for (;;) {
+      type Trial = { who: Who; fhsa: number; rrsp: number; cash: number; rate: number; refundRate: number; req: CalculateRequest; result: CalculateResponse };
+      let best: Trial | undefined;
+      let hadRoom = false;
+      for (const who of order) {
+        const room = rooms.get(who)!;
+        const a = added.get(who)!;
+        const fhsaLeft = room.fhsa - a.fhsa;
+        const rrspLeft = room.rrsp - a.rrsp;
+        const amount = Math.min(step, fhsaLeft + rrspLeft, budget - spent);
+        if (amount < 1) continue;
+        hadRoom = true;
+        const fhsa = Math.min(amount, Math.max(0, fhsaLeft));
+        const rrsp = amount - fhsa;
+        const trial = withExtra(current, who, fhsa, rrsp);
+        const trialResult = calculateOptimizedHouseholdFromItems(trial, items);
+        const trialCash = householdCash(trialResult);
+        const rate = (trialCash - cash) / amount;
+        if (rate < floor) continue;
+        const refundRate = (trialResult.household.refundOrOwing - result.household.refundOrOwing) / amount;
+        const candidate = { who, fhsa, rrsp, cash: trialCash, rate, refundRate, req: trial, result: trialResult };
+        const primary = (t: Trial) => refundFirst ? t.refundRate : t.rate;
+        if (!best || primary(candidate) > primary(best) + 1e-9 ||
+          (refundFirst && Math.abs(primary(candidate) - primary(best)) <= 1e-9 &&
+            (candidate.rate > best.rate + 1e-9 ||
+              (Math.abs(candidate.rate - best.rate) <= 1e-9 && gap(candidate.result) < gap(best.result))))) best = candidate;
+      }
+      if (!best) {
+        stoppedBy = hadRoom ? 'rate' : spent >= budget - 0.5 ? 'budget' : 'room';
+        break;
+      }
+      const a = added.get(best.who)!;
+      a.fhsa = round2(a.fhsa + best.fhsa);
+      a.rrsp = round2(a.rrsp + best.rrsp);
+      spent = round2(spent + best.fhsa + best.rrsp);
+      steps.push({
+        who: best.who, fhsa: round2(best.fhsa), rrsp: round2(best.rrsp),
+        gain: round2(best.cash - cash), rate: Math.round(best.rate * 10000) / 10000,
+      });
+      cash = best.cash;
+      current = best.req;
+      result = best.result;
     }
-    if (!best) {
-      stoppedBy = spent >= budget - 0.5 ? 'budget' : 'room';
-      break;
-    }
-    if (best.rate < floor) {
-      stoppedBy = 'rate';
-      break;
-    }
-    const a = added.get(best.who)!;
-    a.fhsa = round2(a.fhsa + best.fhsa);
-    a.rrsp = round2(a.rrsp + best.rrsp);
-    spent = round2(spent + best.fhsa + best.rrsp);
-    steps.push({
-      who: best.who,
-      fhsa: round2(best.fhsa),
-      rrsp: round2(best.rrsp),
-      gain: round2(best.cash - cash),
-      rate: Math.round(best.rate * 10000) / 10000,
-    });
-    cash = best.cash;
-    current = best.req;
+    return { added, result, cash, spent, steps, stoppedBy };
   }
+
+  const plans = [runPlan(people, stepSize, false)];
+  if (people.length > 1) {
+    plans.push(runPlan([...people].reverse(), stepSize, false));
+    plans.push(runPlan(people, Math.max(100, Math.round(stepSize / 2)), true));
+  }
+  plans.sort((a, b) =>
+    round2(b.result.household.refundOrOwing - a.result.household.refundOrOwing) ||
+    round2(b.result.household.benefitsPaidSeparatelyTotal - a.result.household.benefitsPaidSeparatelyTotal) ||
+    round2(gap(a.result) - gap(b.result)) || a.spent - b.spent
+  );
+  const { added, cash, spent, steps, stoppedBy } = plans[0];
 
   // Group consecutive steps with about the same rate for the same person into tiers.
   const tiers: AdviceStep[] = [];
@@ -179,3 +205,4 @@ export function adviseContributions(req: CalculateRequest, items: RuleItem[], ba
     donationNote,
   };
 }
+

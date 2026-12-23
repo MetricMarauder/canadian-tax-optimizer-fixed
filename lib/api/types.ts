@@ -195,11 +195,23 @@ export type ContributionAmounts = {
 };
 
 /** Best split of the household's RRSP and FHSA deductions between spouses. */
+export type ContributionRefunds = {
+  taxpayer: number;
+  spouse: number;
+  combined: number;
+  separateBenefits: number;
+};
+
 export type ContributionSplit = {
   current: ContributionAmounts;
   best: ContributionAmounts;
   /** Extra refund plus benefits from switching to `best` (0 if the current split is already best). */
   householdGain: number;
+  /** Change in signed combined refund, excluding separately paid benefits. */
+  refundGain: number;
+  currentRefunds: ContributionRefunds;
+  bestRefunds: ContributionRefunds;
+  scenariosTested: number;
   notes: string[];
 };
 
@@ -261,3 +273,4 @@ export type ContributionAdvice = {
   /** Shown only once all FHSA and RRSP room is used: donations are a last resort. */
   donationNote?: string;
 };
+

@@ -30,6 +30,10 @@ function toNumber(v: string): number {
 
 const money = (n: number) =>
   `$${Math.round(n).toLocaleString('en-CA')}`;
+const exactMoney = (n: number) => new Intl.NumberFormat('en-CA', {
+  style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2,
+}).format(n);
+const signedRefund = (n: number) => n < 0 ? `−${exactMoney(-n)} (owing)` : exactMoney(n);
 
 function who(person: 'taxpayer' | 'spouse' | null | undefined): string {
   return person === 'spouse' ? 'your spouse' : 'you';
@@ -405,6 +409,40 @@ function ItemList({ title, caption, items }: { title: string; caption: string; i
   );
 }
 
+/** Use the same signed amounts as the calculation, not independently rounded whole dollars. */
+function RefundReconciliation({ r }: { r: ReturnResult }) {
+  const rows = [
+    { label: 'Income tax already withheld', amount: r.taxesWithheld, sign: '+' },
+    { label: 'Net federal tax after credits', amount: r.federal.taxAfterCredits, sign: '−' },
+    { label: `Net ${r.provincial.name} tax after credits`, amount: r.provincial.taxAfterCredits, sign: '−' },
+    ...(r.acwbReceived > 0 ? [{ label: 'Advance CWB already received', amount: r.acwbReceived, sign: '−' }] : []),
+    { label: 'Refundable credits on this return', amount: r.refundableCreditsAndBenefitsTotal, sign: '+' },
+  ];
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <h4 className="text-sm font-semibold text-slate-800">How your refund is calculated</h4>
+      <dl className="mt-3 space-y-2 text-sm">
+        {rows.map(row => (
+          <div key={row.label} className="flex items-baseline justify-between gap-3">
+            <dt className="text-slate-700">{row.label}</dt>
+            <dd className="shrink-0 font-medium tabular-nums text-slate-900">{row.sign} {exactMoney(row.amount)}</dd>
+          </div>
+        ))}
+        <div className="flex items-baseline justify-between gap-3 border-t border-slate-300 pt-3 font-semibold">
+          <dt className="text-slate-800">= {r.refundOrOwing < 0 ? 'Balance owing' : 'Refund'}</dt>
+          <dd className={`shrink-0 tabular-nums ${r.refundOrOwing < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{r.refundOrOwing < 0 ? '−' : ''}{exactMoney(Math.abs(r.refundOrOwing))}</dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-xs text-slate-600">
+        Net tax payable: {exactMoney(r.taxPayableTotal)}. Deductions and non-refundable credits are already included in net tax; they are not subtracted again.
+      </p>
+      {r.benefitsPaidSeparatelyTotal > 0 && <p className="mt-1 text-xs text-slate-600">
+        {exactMoney(r.benefitsPaidSeparatelyTotal)} in separately paid benefits is not part of this refund.
+      </p>}
+    </div>
+  );
+}
+
 function PersonResult({ title, r }: { title: string; r: ReturnResult }) {
   const deductions = applicable(r.deductionsApplied);
   const credits = applicable([...r.federal.creditsApplied, ...r.provincial.creditsApplied]);
@@ -421,10 +459,11 @@ function PersonResult({ title, r }: { title: string; r: ReturnResult }) {
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-base font-semibold text-slate-900">{title}</h3>
         <span className={`text-sm font-semibold ${r.refundOrOwing >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-          {r.refundOrOwing >= 0 ? `Refund ${money(r.refundOrOwing)}` : `Owes ${money(-r.refundOrOwing)}`}
+          {r.refundOrOwing >= 0 ? `Refund ${exactMoney(r.refundOrOwing)}` : `Owes ${exactMoney(-r.refundOrOwing)}`}
         </span>
       </div>
       <div className="mt-4 grid gap-5">
+        <RefundReconciliation r={r} />
         <ItemList title="Deductions" caption="Lower taxable income" items={deductions} />
         <ItemList title="Tax credits" caption="Lower tax owed" items={[...credits, ...applicable(extras)]} />
         <ItemList title="Refundable credits" caption="Paid even if no tax is owed" items={refundable} />
@@ -568,38 +607,63 @@ const SPLIT_ROWS = [
 ] as const;
 
 function SplitCard({ status, split }: { status: 'idle' | 'running' | 'done' | 'error'; split: ContributionSplit | null }) {
-  if (status === 'idle' || status === 'error') return null;
+  if (status === 'idle') return null;
+  if (status === 'error') return <p role="alert" className="text-sm text-rose-700">Could not compare contribution allocations. Your entered return is still shown below.</p>;
   if (status === 'running') {
-    return <p className="text-sm text-slate-500">Checking whether a different RRSP/FHSA split saves more…</p>;
+    return <p role="status" className="text-sm text-slate-500">Comparing multiple eligible RRSP/FHSA contribution allocations…</p>;
   }
-  if (!split || split.householdGain <= 0) return null;
+  if (!split) return null;
+  const changed = SPLIT_ROWS.some(([, k]) => split.current[k] !== split.best[k]);
   const rows = SPLIT_ROWS.filter(([, k]) => split.current[k] > 0 || split.best[k] > 0);
   return (
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-      <h3 className="text-base font-semibold text-emerald-900">
-        Tip: save {money(split.householdGain)} more by changing who deducts RRSP/FHSA
-      </h3>
+      <h3 className="text-base font-semibold text-emerald-900">Household refund optimization</h3>
+      <p className="mt-1 text-sm text-emerald-800">
+        Compared {split.scenariosTested} contribution scenarios. {split.refundGain > 0
+          ? `Best scenario increases the combined refund by ${exactMoney(split.refundGain)}.`
+          : changed ? 'A different allocation offers the same combined refund without sacrificing separately paid benefits.'
+          : 'No tested scenario improves on your entered allocation.'}
+      </p>
       <table className="mt-3 w-full text-sm">
         <thead>
           <tr className="text-left text-emerald-800">
-            <th className="py-1 font-medium"></th>
-            <th className="py-1 text-right font-medium">Now</th>
-            <th className="py-1 text-right font-medium">Better</th>
+            <th scope="col" className="py-1 font-medium">Refund / owing</th>
+            <th scope="col" className="py-1 text-right font-medium">As entered</th>
+            <th scope="col" className="py-1 text-right font-medium">Best scenario</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map(([label, key]) => (
+          {(['taxpayer', 'spouse', 'combined', 'separateBenefits'] as const).map(key => (
             <tr key={key} className="border-t border-emerald-200">
-              <td className="py-1.5 text-emerald-900">{label}</td>
-              <td className="py-1.5 text-right tabular-nums">{money(split.current[key])}</td>
-              <td className="py-1.5 text-right font-semibold tabular-nums">{money(split.best[key])}</td>
+              <th scope="row" className={`py-1.5 text-left text-emerald-900 ${key === 'combined' ? 'font-semibold' : 'font-normal'}`}>
+                {{ taxpayer: 'You', spouse: 'Your spouse', combined: 'Combined refund', separateBenefits: 'Separate benefits' }[key]}
+              </th>
+              <td className="py-1.5 text-right tabular-nums">{signedRefund(split.currentRefunds[key])}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums">{signedRefund(split.bestRefunds[key])}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-emerald-800">
-        A spousal RRSP lets the higher earner contribute to the other spouse&apos;s plan and still claim the deduction.
+      {changed && rows.length > 0 && (
+        <table className="mt-4 w-full text-sm">
+          <thead><tr className="text-left text-emerald-800">
+            <th scope="col" className="py-1 font-medium">Contribution allocation</th>
+            <th scope="col" className="py-1 text-right font-medium">As entered</th>
+            <th scope="col" className="py-1 text-right font-medium">Best scenario</th>
+          </tr></thead>
+          <tbody>{rows.map(([label, key]) => (
+            <tr key={key} className="border-t border-emerald-200">
+              <th scope="row" className="py-1.5 text-left font-normal text-emerald-900">{label}</th>
+              <td className="py-1.5 text-right tabular-nums">{exactMoney(split.current[key])}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums">{exactMoney(split.best[key])}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p className="mt-3 text-xs text-emerald-800">
+        Planning scenario only. RRSP deductions belong to the contributor and FHSA deductions belong to the account holder; already-made contributions cannot be reassigned. Individual refunds can differ because of withholding and personal credits.
       </p>
+      {split.notes.map(note => <p key={note} className="mt-1 text-xs text-emerald-800">{note}</p>)}
     </div>
   );
 }
@@ -630,7 +694,7 @@ function Results({
         <p className="text-sm font-medium opacity-90">
           {result.spouse ? 'Your household' : 'You'} {refund ? 'should get back' : 'should owe'} about
         </p>
-        <p className="mt-1 text-4xl font-bold tabular-nums">{money(Math.abs(h.refundOrOwing))}</p>
+        <p className="mt-1 text-4xl font-bold tabular-nums">{exactMoney(Math.abs(h.refundOrOwing))}</p>
         <p className="mt-2 text-sm opacity-90">
           {result.year} tax year · {result.taxpayer.provincial.name} ·{' '}
           <Link href={provinceGuideHref(result.province)} className="underline underline-offset-2 hover:opacity-100">
@@ -764,6 +828,8 @@ export default function HomePage() {
       setError(hasSpouse ? 'Enter both ages to calculate.' : 'Enter your age to calculate.');
       return;
     }
+    splitRequestId.current += 1;
+    adviceRequestId.current += 1;
     setLoading(true);
     setSplit(null);
     setSplitStatus('idle');
@@ -773,12 +839,10 @@ export default function HomePage() {
       const res = calculate(request);
       setResult(res);
       if (adviceWorker.current) {
-        adviceRequestId.current += 1;
         setAdviceStatus('running');
         adviceWorker.current.postMessage({ id: adviceRequestId.current, request });
       }
       if (res.spouse && splitWorker.current) {
-        splitRequestId.current += 1;
         setSplitStatus('running');
         splitWorker.current.postMessage({ id: splitRequestId.current, request });
       }
@@ -921,3 +985,4 @@ export default function HomePage() {
     </main>
   );
 }
+
