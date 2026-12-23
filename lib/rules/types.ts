@@ -1,4 +1,4 @@
-import type { Jurisdiction } from '@/lib/api/types';
+import type { Jurisdiction, CwbDetails } from '@/lib/api/types';
 import type { ProvinceCode, TaxYearConfig } from '@/lib/tax/config';
 
 export type RuleItem = {
@@ -28,6 +28,9 @@ export type UserContext = {
   housing?: HousingInput;
   /** Spouse's employment income (for family working-income tests such as CWB, ACFB, QC work premium). */
   spouseEmploymentIncome?: number;
+  spouseCwbDetails?: CwbDetails;
+  spouseCwbNetIncome?: number;
+  cwbHouseholdDependant?: boolean;
   income: {
     employment: number;
     other: number;
@@ -56,6 +59,7 @@ export type UserContext = {
   };
   benefits: {
     cwbEligible: boolean;
+    cwbDetails?: CwbDetails;
     cwbDisabilityEligible: boolean;
     includeBenefitsEstimates: boolean;
     cwbClaimBasic?: boolean;
@@ -95,3 +99,4 @@ export type RuleMapping = {
   requiredInputs: string[];
   params: Record<string, any>;
 };
+

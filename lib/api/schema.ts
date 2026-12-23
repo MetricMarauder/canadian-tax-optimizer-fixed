@@ -49,6 +49,16 @@ const PersonBenefitsSchema = z.object({
   includeBenefitsEstimates: z.boolean().default(true),
   /** Advance CWB payments received during the year (RC210 slip). Added back on line 41500. */
   acwbReceived: z.number().min(0).default(0),
+  acwbDisabilityReceived: z.number().min(0).default(0),
+  cwbDetails: z.object({
+    excluded: z.boolean().optional(),
+    eligibleDependant: z.boolean().optional(),
+    additionalWorkingIncome: z.number().min(0).optional(),
+    exemptWorkingIncome: z.number().min(0).optional(),
+    exemptNetIncome: z.number().optional(),
+    uccbRdspRepayments: z.number().min(0).optional(),
+    uccbRdspIncome: z.number().min(0).optional(),
+  }).optional(),
 });
 
 const PersonInputSchema = z.object({

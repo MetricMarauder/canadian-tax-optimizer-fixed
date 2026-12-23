@@ -35,12 +35,23 @@ export type PersonCredits = {
   tuitionFees: number;
 };
 
+export type CwbDetails = {
+  excluded?: boolean;
+  eligibleDependant?: boolean;
+  additionalWorkingIncome?: number;
+  exemptWorkingIncome?: number;
+  exemptNetIncome?: number;
+  uccbRdspRepayments?: number;
+  uccbRdspIncome?: number;
+};
 export type PersonBenefits = {
   cwbEligible: boolean;
   cwbDisabilityEligible: boolean;
   includeBenefitsEstimates: boolean;
   /** Advance CWB payments received during the year (RC210 slip). Added back on line 41500. */
-  acwbReceived?: number;
+  acwbReceived?: number; // RC210 box 10
+  acwbDisabilityReceived?: number; // RC210 box 11
+  cwbDetails?: CwbDetails;
 };
 
 export type PersonInput = {

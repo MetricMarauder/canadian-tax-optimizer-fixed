@@ -1,6 +1,8 @@
 import type { MappingFn, RuleResult, UserContext } from '@/lib/rules/types';
 import { computePayroll, formatPct, totalIncome } from '@/lib/tax/income';
 
+const cwbDollarFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
+
 function applied(amount: number, reasonYes: string, reasonNo: string, prong: RuleResult['prong'], kind: RuleResult['kind']): RuleResult {
   if (amount > 0) {
     return { applied: true, amount, reason: reasonYes, prong, kind };
@@ -129,88 +131,65 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     );
   },
   'canada workers benefit': (ctx) => {
+    const cfg = ctx.config.benefits.cwb;
+    const own = ctx.benefits.cwbDetails;
+    const partner = ctx.spouseCwbDetails;
+    const hasSpouse = ctx.maritalStatus !== 'single' && !partner?.excluded;
+    const hasChildren = ctx.cwbHouseholdDependant ?? own?.eligibleDependant ?? (estimateChildrenCount(ctx) > 0);
+    const family = hasSpouse || hasChildren;
     const claimBasic = ctx.benefits.cwbClaimBasic ?? ctx.benefits.cwbEligible;
     const claimDisability = ctx.benefits.cwbClaimDisability ?? ctx.benefits.cwbDisabilityEligible;
-    const notApplied = (reason: string): RuleResult => ({
-      applied: false,
-      amount: 0,
-      reason,
-      prong: 'C',
-      kind: 'refundableCreditOrBenefit',
-    });
+    const no = (reason: string) => applied(0, '', reason, 'C', 'refundableCreditOrBenefit');
+    if (own?.excluded) return no('Excluded by the Schedule 6 eligibility conditions.');
     if (!ctx.benefits.cwbEligible && !ctx.benefits.cwbDisabilityEligible) {
-      return notApplied('Not counted, because the “Can get the Canada Workers Benefit” box is off.');
+      return no('Not counted, because the “Can get the Canada Workers Benefit” box is off.');
     }
-    // When this return doesn't claim the CWB, still work out what it would be, so a $0 amount
-    // gives its real reason (for example family income over the limit) and not "spouse claims it".
-    const claiming = claimBasic || claimDisability;
-    const useBasic = claiming ? claimBasic : true;
-    const useDisability = claiming ? claimDisability : true;
-
-    const cfg = ctx.config.benefits.cwb;
-    const isFamily = ctx.maritalStatus !== 'single';
-    const hasChildren = estimateChildrenCount(ctx) > 0;
-    if (ctx.age < cfg.minimumAge && !isFamily && !hasChildren) {
-      return notApplied(
-        `You need to be ${cfg.minimumAge} or older on December 31, or live with a spouse, common-law partner or eligible dependant.`
-      );
+    if (ctx.age < cfg.minimumAge && ctx.maritalStatus === 'single' && !hasChildren) {
+      return no(`You need to be ${cfg.minimumAge} or older on December 31, or live with a spouse, common-law partner or eligible dependant.`);
     }
-    const ani = estimateAdjustedFamilyNetIncome(ctx);
-    // Working income: employment income (self-employment is not modelled). For couples, the CWB
-    // uses family working income.
-    const workingIncome =
-      Math.max(0, ctx.income.employment) + (isFamily ? Math.max(0, ctx.spouseEmploymentIncome ?? 0) : 0);
-
-    let base = 0;
-    if (ctx.benefits.cwbEligible && useBasic) {
-      const max = isFamily ? cfg.familyMax : cfg.singleMax;
-      const start = isFamily ? cfg.familyPhaseoutStart : cfg.singlePhaseoutStart;
-      const end = isFamily ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
-      const phasedIn = Math.min(max, Math.max(0, workingIncome - cfg.workingIncomeBase) * cfg.phaseInRate);
-      base = Math.max(0, phasedIn - (max - phaseout(max, ani, start, end)));
-    }
-
-    let disability = 0;
-    if (ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC && useDisability) {
-      const phasedIn = Math.min(
-        cfg.disabilityMax,
-        Math.max(0, workingIncome - cfg.disabilityWorkingIncomeBase) * cfg.disabilityPhaseInRate
-      );
-      let reduction: number;
-      if (!isFamily) reduction = cfg.disabilityMax - phaseout(cfg.disabilityMax, ani, cfg.disabilitySingleStart, cfg.disabilitySingleEnd);
-      else {
-        const end = ctx.benefits.cwbDisabilityBothEligible ? cfg.disabilityFamilyEndBoth : cfg.disabilityFamilyEndOne;
-        reduction = cfg.disabilityMax - phaseout(cfg.disabilityMax, ani, cfg.disabilityFamilyStart, end);
-      }
-      disability = Math.max(0, phasedIn - reduction);
-    }
-
+    // Schedule 6 Part A, lines 1–6. Additional taxable working income is already in other income.
+    const work = (employment: number, detail?: typeof own) => Math.max(0, employment)
+      + (detail?.additionalWorkingIncome ?? 0) + (detail?.exemptWorkingIncome ?? 0);
+    const selfWork = work(ctx.income.employment, own);
+    const spouseWork = hasSpouse ? work(ctx.spouseEmploymentIncome ?? 0, partner) : 0;
+    const workingIncome = selfWork + spouseWork;
+    // Part B, lines 7–15: exemption limited to the lower working-income earner's
+    // own working income, adjusted net income, and annual exemption maximum.
+    const adjusted = (net: number, d?: typeof own) => Math.max(0, net + (d?.exemptNetIncome ?? 0)
+      + (d?.uccbRdspRepayments ?? 0) - (d?.uccbRdspIncome ?? 0));
+    const selfNet = adjusted(estimateNetIncome(ctx, true), own);
+    const spouseNet = hasSpouse ? adjusted(ctx.spouseCwbNetIncome ?? ctx.spouseNetIncome, partner) : 0;
+    const exemption = hasSpouse ? Math.min(cfg.secondaryEarnerExemption,
+      selfWork < spouseWork ? Math.min(selfWork, selfNet) : Math.min(spouseWork, spouseNet)) : 0;
+    const ani = round2(selfNet + spouseNet - exemption);
+    const dollars = (n: number) => `$${cwbDollarFormatter.format(n)}`;
+    const whose = family ? 'family ' : '';
+    const audit = `Schedule 6: ${dollars(workingIncome)} of ${whose}working income (line 6); adjusted net incomes ${dollars(selfNet + spouseNet)} (line 13), less secondary-earner exemption ${dollars(exemption)} (line 14) = ${dollars(ani)} adjusted ${whose}net income (line 15).`;
+    const caveat = ['AB','QC','NU'].includes(ctx.province) ? ' General federal rates only; this province/territory has a different Schedule 6.' : '';
+    const withAudit = (reason: string) => `${reason} ${audit}${caveat}`;
+    if (selfWork <= 0) return no(withAudit('The claimant must have working income.'));
+    // Step 2: exact statutory phase-in and phase-out rates.
+    const max = family ? cfg.familyMax : cfg.singleMax;
+    const start = family ? cfg.familyPhaseoutStart : cfg.singlePhaseoutStart;
+    const end = family ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
+    const basicEntitlement = ctx.benefits.cwbEligible
+      ? round2(Math.max(0, Math.min(max, Math.max(0, workingIncome - cfg.workingIncomeBase) * cfg.phaseInRate)
+        - Math.max(0, ani - start) * cfg.phaseOutRate)) : 0;
+    const base = claimBasic ? basicEntitlement : 0;
+    // Step 3: individual work income, individual supplement, family AFNI.
+    const disabilityStart = family ? cfg.disabilityFamilyStart : cfg.disabilitySingleStart;
+    const disabilityRate = hasSpouse && ctx.benefits.cwbDisabilityBothEligible ? cfg.phaseOutRate / 2 : cfg.phaseOutRate;
+    const disability = claimDisability && ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC
+      ? round2(Math.max(0, Math.min(cfg.disabilityMax, Math.max(0, selfWork - cfg.disabilityWorkingIncomeBase) * cfg.disabilityPhaseInRate)
+        - Math.max(0, ani - disabilityStart) * disabilityRate)) : 0;
     const total = round2(base + disability);
-    const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
-    const whose = isFamily ? 'family ' : '';
-    let reasonNo = 'Not payable with these amounts.';
-    if (ctx.benefits.cwbEligible && useBasic) {
-      const end = isFamily ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
-      if (workingIncome <= cfg.workingIncomeBase) {
-        reasonNo = `It needs more than ${dollars(cfg.workingIncomeBase)} of ${whose}working income (employment income here), and this return has ${dollars(workingIncome)}.`;
-      } else if (ani >= end) {
-        reasonNo = `Adjusted ${whose}net income of ${dollars(ani)} is above the ${dollars(end)} limit for ${isFamily ? 'a family' : 'a single person'}, so it is fully phased out.`;
-      }
-    } else if (ctx.benefits.cwbDisabilityEligible && !ctx.credits.hasDisabilityDTC) {
-      reasonNo = 'The disability supplement needs the disability tax credit, and that box is off.';
-    }
-    if (!claiming) {
-      return notApplied(
-        total > 0 ? 'Claimed on your spouse’s return instead, since only one of you can claim it.' : reasonNo
-      );
-    }
-    return applied(
-      total,
-      `Estimated from ${dollars(workingIncome)} of ${whose}working income and ${dollars(ani)} of adjusted ${whose}net income: basic amount ${dollars(base)}${disability > 0 ? ` plus disability supplement ${dollars(disability)}` : ''}.`,
-      reasonNo,
-      'C',
-      'refundableCreditOrBenefit'
-    );
+    let reason = 'Not payable with these amounts.';
+    if (!claimBasic && basicEntitlement > 0) reason = 'Basic CWB is claimed on your spouse’s return instead.';
+    else if (ctx.benefits.cwbDisabilityEligible && !ctx.credits.hasDisabilityDTC) reason = 'The disability supplement requires DTC eligibility.';
+    else if (workingIncome <= cfg.workingIncomeBase && ctx.benefits.cwbEligible) reason = `It needs more than ${dollars(cfg.workingIncomeBase)} of ${whose}working income.`;
+    else if (ani >= end && ctx.benefits.cwbEligible) reason = `Adjusted ${whose}net income is above the ${dollars(end)} limit for ${family ? 'a family' : 'a single person'}.`;
+    return applied(total, withAudit(`Basic amount ${dollars(base)}; individual disability supplement ${dollars(disability)} (line 45300: ${dollars(total)}).`),
+      withAudit(reason), 'C', 'refundableCreditOrBenefit');
   },
   'gst hst credit': (ctx) => {
     if (!ctx.benefits.includeBenefitsEstimates) {
@@ -298,7 +277,7 @@ export function normalizeKey(name: string): string {
     .replace(/\s+/g, ' ');
 }
 
-export function estimateNetIncome(ctx: UserContext): number {
+export function estimateNetIncome(ctx: UserContext, allowNegative = false): number {
   // Total income (eligible dividends grossed up) less the deductions we model, including the
   // enhanced CPP deduction (line 22215) computed from employment income.
   const income = totalIncome(ctx.config, ctx.income) - computePayroll(ctx.config, ctx.income.employment, ctx.province).cppEnhanced;
@@ -308,7 +287,8 @@ export function estimateNetIncome(ctx: UserContext): number {
   const rpp = IMPLEMENTED_RULES['rpp deduction'](ctx).amount;
   const dues = IMPLEMENTED_RULES['union or professional dues'](ctx).amount;
   const childcare = IMPLEMENTED_RULES['child care expenses'](ctx).amount;
-  return Math.max(0, income - rrsp - fhsa - rpp - dues - childcare);
+  const net = income - rrsp - fhsa - rpp - dues - childcare;
+  return allowNegative ? net : Math.max(0, net);
 }
 
 export function estimateTaxableIncome(ctx: UserContext): number {
@@ -351,3 +331,4 @@ function phaseout(max: number, income: number, start: number, end: number): numb
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+

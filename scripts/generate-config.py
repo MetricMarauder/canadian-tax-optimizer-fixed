@@ -21,14 +21,15 @@ def brackets(thresholds, rates):
     return out
 
 
-def cwb(single_max, family_max, single_start, family_start, dis_max, dis_single_start, dis_family_start):
+def cwb(single_max, family_max, single_start, family_start, dis_max, dis_single_start, dis_family_start, secondary_earner_exemption):
     return {
+        "secondaryEarnerExemption": secondary_earner_exemption,
         "singleMax": single_max,
         "familyMax": family_max,
         "singlePhaseoutStart": single_start,
         "singlePhaseoutEnd": round(single_start + single_max / 0.15),
         "familyPhaseoutStart": family_start,
-        "familyPhaseoutEnd": round(family_start + family_max / 0.15),
+        "familyPhaseoutEnd": __import__("math").ceil(family_start + family_max / 0.15),
         "disabilityMax": dis_max,
         "disabilitySingleStart": dis_single_start,
         "disabilitySingleEnd": round(dis_single_start + dis_max / 0.15),
@@ -118,7 +119,7 @@ def config_2025():
         "qpip": {"maxInsurableEarnings": 98000, "rate": 0.00494},
     }
     benefits = {
-        "cwb": cwb(1633, 2813, 26855, 30639, 843, 37740, 49389),
+        "cwb": cwb(1633, 2813, 26855, 30639, 843, 37740, 49389, 16386),
         "gstHst": {
             "_note": "Canada Groceries and Essentials Benefit (formerly GST/HST credit) for July 2026–June 2027, "
                      "based on the 2025 return: 2026-indexed amounts × 1.25. Phase-out threshold/rate not enhanced.",
@@ -396,7 +397,7 @@ def config_2026():
         "ei": {"maxInsurableEarnings": 68900, "rate": 0.0163, "quebecRate": 0.013},
         "qpip": {"maxInsurableEarnings": 103000, "rate": 0.0043},
     }
-    c["benefits"]["cwb"] = cwb(1666, 2869, 27392, 31252, 860, 38495, 50377)
+    c["benefits"]["cwb"] = cwb(1666, 2869, 27392, 31252, 860, 38495, 50377, 16714)
     c["benefits"]["cwb"]["_note"] = "2026 CWB amounts are estimates (2025 × 1.02)."
     c["benefits"]["gstHst"].update({
         "_note": "CGEB for July 2027–June 2028 " + est,
@@ -533,3 +534,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

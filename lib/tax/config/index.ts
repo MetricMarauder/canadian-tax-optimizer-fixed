@@ -129,6 +129,7 @@ export type TaxYearConfig = {
   };
   benefits: {
     cwb: {
+      secondaryEarnerExemption: number;
       singleMax: number;
       familyMax: number;
       singlePhaseoutStart: number;
@@ -212,3 +213,4 @@ export function getProvince(cfg: TaxYearConfig, code: ProvinceCode): ProvinceCon
 export function provinceName(code: ProvinceCode): string {
   return PROVINCES.find((p) => p.code === code)?.name ?? code;
 }
+

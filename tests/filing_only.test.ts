@@ -3,7 +3,7 @@ import { calculate, calculateContributionAdvice, calculateContributionSplit } fr
 
 const person = (rrsp: number, fhsa = 0, tuition = 0, withheld = 13000, donations = 0) => ({
   age: 35, income: { employment: 80000 }, taxesWithheld: withheld,
-  deductions: { rrspContributions: rrsp, rrspDeductionLimit: 14400, fhsaContributions: fhsa },
+  deductions: { rrspContributions: rrsp, rrspDeductionLimit: 14400, fhsaContributions: fhsa, childCareExpenses: 0, numChildrenUnder7: 0 },
   credits: { tuitionFees: tuition, donations },
   benefits: { cwbEligible: true, includeBenefitsEstimates: true },
 });

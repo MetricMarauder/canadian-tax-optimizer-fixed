@@ -48,11 +48,12 @@ export default function CwbPage() {
       <h2>How it&apos;s calculated</h2>
       <p>
         The benefit builds up at {pct(c25.phaseInRate)} of working income above {money(c25.workingIncomeBase)} until
-        it reaches the maximum. Once your adjusted net income (a couple&apos;s combined income) passes the threshold
+        it reaches the maximum. Schedule 6 adjusts each person's net income for UCCB, RDSP and elected exempt income. For eligible couples, the secondary earner exemption is limited to the lower working-income earner’s working income, adjusted net income and the annual maximum ({money(c25.secondaryEarnerExemption)} in 2025). Once adjusted family net income passes the threshold
         above, it&apos;s reduced by {pct(c25.phaseOutRate)} of the extra income until it reaches zero. RRSP and FHSA
         deductions lower that net income, which can increase your CWB.
       </p>
 
+      <p><a href="https://www.canada.ca/en/revenue-agency/services/forms-publications/forms/5000-s6.html">Official CRA Schedule 6 (general federal form)</a></p>
       <h2>Who qualifies</h2>
       <ul>
         <li>You&apos;re a resident of Canada for the whole year and have working income.</li>
@@ -72,7 +73,7 @@ export default function CwbPage() {
 
       <h2>When it&apos;s paid</h2>
       <p>
-        You claim the CWB on your tax return and it&apos;s added to your refund. If you got it the year before, CRA
+        You claim the CWB on your tax return (line 45300) and eligible advance payments are reconciled on line 41500, capped at the current CWB claim. If you got it the year before, CRA
         also pays part of it in advance during the year.
       </p>
       <p>
@@ -82,3 +83,4 @@ export default function CwbPage() {
     </GuideShell>
   );
 }
+

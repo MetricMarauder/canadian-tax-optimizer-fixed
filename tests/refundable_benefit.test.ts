@@ -37,10 +37,10 @@ describe('refundable benefit calculation', () => {
     const res = IMPLEMENTED_RULES['canada workers benefit'](ctx);
 
     const netIncome = estimateNetIncome(ctx);
-    const frac = (netIncome - cfg.singlePhaseoutStart) / (cfg.singlePhaseoutEnd - cfg.singlePhaseoutStart);
-    const expected = Math.round(cfg.singleMax * (1 - frac) * 100) / 100;
+    const expected = Math.round((cfg.singleMax - (netIncome - cfg.singlePhaseoutStart) * cfg.phaseOutRate) * 100) / 100;
 
     expect(res.applied).toBe(true);
     expect(res.amount).toBeCloseTo(expected, 2);
   });
 });
+

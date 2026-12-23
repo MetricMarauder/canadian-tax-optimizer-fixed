@@ -183,6 +183,14 @@ type PersonForm = {
   cwbEligible: boolean;
   cwbDisabilityEligible: boolean;
   acwbReceived: string;
+  acwbDisabilityReceived: string;
+  cwbExcluded: boolean;
+  cwbAdditionalDependant: boolean;
+  cwbWorkingOther: string;
+  cwbExemptWorking: string;
+  cwbExemptNet: string;
+  cwbRepayments: string;
+  cwbExcludedIncome: string;
   includeBenefitsEstimates: boolean;
 };
 
@@ -219,6 +227,14 @@ const emptyPerson = (): PersonForm => ({
   cwbEligible: true,
   cwbDisabilityEligible: false,
   acwbReceived: '',
+  acwbDisabilityReceived: '',
+  cwbExcluded: false,
+  cwbAdditionalDependant: false,
+  cwbWorkingOther: '',
+  cwbExemptWorking: '',
+  cwbExemptNet: '',
+  cwbRepayments: '',
+  cwbExcludedIncome: '',
   includeBenefitsEstimates: true,
 });
 
@@ -252,7 +268,17 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
     benefits: {
       cwbEligible: p.cwbEligible,
       cwbDisabilityEligible: p.cwbDisabilityEligible,
-      acwbReceived: p.cwbEligible || p.cwbDisabilityEligible ? toNumber(p.acwbReceived) : 0,
+      acwbReceived: toNumber(p.acwbReceived),
+      acwbDisabilityReceived: toNumber(p.acwbDisabilityReceived),
+      cwbDetails: {
+        excluded: p.cwbExcluded,
+        eligibleDependant: p.cwbAdditionalDependant || undefined,
+        additionalWorkingIncome: toNumber(p.cwbWorkingOther),
+        exemptWorkingIncome: toNumber(p.cwbExemptWorking),
+        exemptNetIncome: toNumber(p.cwbExemptNet),
+        uccbRdspRepayments: toNumber(p.cwbRepayments),
+        uccbRdspIncome: toNumber(p.cwbExcludedIncome),
+      },
       includeBenefitsEstimates: p.includeBenefitsEstimates,
     },
     taxesWithheld: toNumber(p.taxesWithheld),
@@ -348,22 +374,44 @@ function PersonFields({
         />
         <Toggle
           label="Can get the Canada Workers Benefit"
-          hint="Turn off if you were a full-time student for more than 13 weeks with no eligible dependant, or in prison for 90 days or more in the year. Age and income are checked for you"
+          hint="Enable the basic claim. Age, working income and adjusted family net income are checked automatically; report any Schedule 6 exclusions below."
           checked={person.cwbEligible}
           onChange={bool('cwbEligible')}
         />
-        {person.cwbEligible && (
-          <Toggle
-            label="Can get the CWB disability supplement"
-            checked={person.cwbDisabilityEligible}
-            onChange={bool('cwbDisabilityEligible')}
-          />
-        )}
-        {person.cwbEligible && (
-          <Field label="Advance CWB payments received" hint="From your RC210 slip. Leave blank if you got none">
-            <MoneyInput value={person.acwbReceived} onChange={text('acwbReceived')} />
-          </Field>
-        )}
+        <Toggle
+          label="Can get the CWB disability supplement"
+          hint="Requires approval for the disability tax credit; each eligible spouse claims their own supplement."
+          checked={person.cwbDisabilityEligible}
+          onChange={bool('cwbDisabilityEligible')}
+        />
+        <details className="rounded-lg border border-slate-200 bg-white p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-800">Schedule 6 — additional CWB inputs</summary>
+          <div className="mt-3 space-y-3">
+            <Toggle label="Excluded under Schedule 6" hint="Select if not resident in Canada all year, a full-time student over 13 weeks without an eligible dependant, incarcerated 90+ days, or exempt as a diplomat (or related person). An excluded spouse is not an eligible spouse for CWB." checked={person.cwbExcluded} onChange={bool('cwbExcluded')} />
+            <Toggle label="Additional eligible dependant not counted above" hint="For example, an eligible child aged 17–18 who lives with you and is not eligible for CWB." checked={person.cwbAdditionalDependant} onChange={bool('cwbAdditionalDependant')} />
+            <Field label="Other qualifying working income (lines 2–3)" hint="Taxable scholarships/grants and positive self-employment income; also include taxable amounts in Other income above.">
+              <MoneyInput value={person.cwbWorkingOther} onChange={text('cwbWorkingOther')} />
+            </Field>
+            <Field label="Elected tax-exempt working income (line 4)" hint="Only if electing to include exempt income; enter applicable amounts for both spouses.">
+              <MoneyInput value={person.cwbExemptWorking} onChange={text('cwbExemptWorking')} />
+            </Field>
+            <Field label="Elected net tax-exempt income (line 8)" hint="Required if electing to include exempt working income.">
+              <MoneyInput value={person.cwbExemptNet} onChange={text('cwbExemptNet')} />
+            </Field>
+            <Field label="UCCB / RDSP repayments (line 9)" hint="Schedule 6 adjustment to net income.">
+              <MoneyInput value={person.cwbRepayments} onChange={text('cwbRepayments')} />
+            </Field>
+            <Field label="UCCB / RDSP income (line 11)" hint="Also include taxable amounts in Other income above.">
+              <MoneyInput value={person.cwbExcludedIncome} onChange={text('cwbExcludedIncome')} />
+            </Field>
+          </div>
+        </details>
+        <Field label="Basic advance CWB (RC210 box 10)" hint="Enter your slip amount even if not currently eligible. Couples report the combined basic advances on the basic claimant's return.">
+          <MoneyInput value={person.acwbReceived} onChange={text('acwbReceived')} />
+        </Field>
+        <Field label="Disability advance CWB (RC210 box 11)" hint="Enter your own disability supplement advances.">
+          <MoneyInput value={person.acwbDisabilityReceived} onChange={text('acwbDisabilityReceived')} />
+        </Field>
         <Toggle
           label="Include benefits paid during the year"
           hint="GST/HST credit, Canada child benefit, provincial benefits"
@@ -486,7 +534,7 @@ function CwbSummary({ r }: { r: ReturnResult }) {
       {r.cwb.reason && <p className="mt-1 text-xs text-slate-600">{paid ? r.cwb.reason : `Not paid. ${r.cwb.reason}`}</p>}
       {r.acwbReceived > 0 && (
         <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2">
-          <span className="text-slate-700">Advance payments already received, taken back on line 41500</span>
+          <span className="text-slate-700">RC210 advance adjustment — Schedule 6 line 49 (T1 line 41500)</span>
           <span className="shrink-0 font-medium tabular-nums text-rose-700">−{money(r.acwbReceived)}</span>
         </div>
       )}
@@ -507,7 +555,7 @@ function transferLines(t: NonNullable<CalculateResponse['transferSummary']>): st
     const to = t.disabilityTransferFrom === 'taxpayer' ? 'spouse' : 'taxpayer';
     lines.push(`The disability amount moves from ${who(t.disabilityTransferFrom)} to ${who(to)}.`);
   }
-  if (t.cwbClaimant) lines.push(`The Canada Workers Benefit is claimed by ${who(t.cwbClaimant)}.`);
+  if (t.cwbClaimant) lines.push(`The basic Canada Workers Benefit is claimed by ${who(t.cwbClaimant)}.`);
   return lines;
 }
 

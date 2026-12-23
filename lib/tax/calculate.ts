@@ -23,6 +23,10 @@ export type CalculationOverrides = {
   year?: number;
   /** Spouse's employment income, for family working-income tests. */
   spouseEmploymentIncome?: number;
+  spouseCwbDetails?: UserContext["spouseCwbDetails"];
+  spouseCwbNetIncome?: number;
+  cwbHouseholdDependant?: boolean;
+  acwbBasicAllocated?: number;
   /** Household housing costs (given to the spouse who claims household benefits). */
   housing?: UserContext['housing'];
   credits?: Pick<
@@ -93,6 +97,9 @@ export function buildContext(
     maritalStatus,
     spouseNetIncome,
     spouseEmploymentIncome: overrides?.spouseEmploymentIncome,
+    spouseCwbDetails: overrides?.spouseCwbDetails,
+    spouseCwbNetIncome: overrides?.spouseCwbNetIncome,
+    cwbHouseholdDependant: overrides?.cwbHouseholdDependant,
     housing: overrides?.housing,
     income: person.income,
     deductions: {
@@ -195,9 +202,10 @@ export function calculateTaxFromItems(
   const benefitsPaidSeparatelyTotal = round2(sum(benefitsApplied.map((r) => r.amount)));
   // Advance CWB payments were already paid during the year, so the return adds them back (line 41500)
   // while the full CWB is claimed on line 45300.
-  const acwbReceived = round2(Math.max(0, person.benefits.acwbReceived ?? 0));
+  const acwbReported = Math.max(0, overrides?.acwbBasicAllocated ?? person.benefits.acwbReceived ?? 0) + Math.max(0, person.benefits.acwbDisabilityReceived ?? 0);
   const cwbRow = explanation.find((r) => /^canada workers benefit/i.test(r.name));
   const cwb = { amount: round2(cwbRow?.applied ? cwbRow.amountApplied ?? 0 : 0), reason: cwbRow?.reason ?? '' };
+  const acwbReceived = round2(Math.min(acwbReported, cwb.amount)); // Schedule 6 line 49
   const acwbRow = explanation.find((r) => /^advanced canada workers benefit/i.test(r.name));
   if (acwbRow) {
     acwbRow.applied = acwbReceived > 0;
@@ -205,7 +213,7 @@ export function calculateTaxFromItems(
     acwbRow.reason =
       acwbReceived > 0
         ? `Advance payments of $${acwbReceived} already received are added back, since the full CWB is claimed on line 45300.`
-        : 'No advance payments entered.';
+        : acwbReported > 0 ? 'RC210 advances reported, but line 49 is capped at zero CWB entitlement.' : 'No advance payments entered.';
   }
   const taxPayableTotal = round2(fedAfter + provincial.taxPayable + acwbReceived);
   const refundOrOwing = round2(person.taxesWithheld - taxPayableTotal + refundableTotal);
@@ -318,3 +326,4 @@ function annotateProvincialRows(
 function sum(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0);
 }
+

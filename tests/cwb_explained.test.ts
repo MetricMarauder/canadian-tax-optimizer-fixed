@@ -94,7 +94,7 @@ describe('Canada Workers Benefit is always explained', () => {
     for (const p of [res.taxpayer, res.spouse!]) {
       expect(p.cwb.amount).toBe(0);
       expect(p.cwb.reason).not.toContain('spouse’s return');
-      expect(p.cwb.reason).toContain('$49,392 limit for a family');
+      expect(p.cwb.reason).toContain('$49,393 limit for a family');
     }
   });
 });
@@ -113,5 +113,73 @@ describe('Advance CWB payments', () => {
 
   it('default to none', () => {
     expect(single().taxpayer.acwbReceived).toBe(0);
+  });
+});
+
+
+describe('2025 general Schedule 6, line by line', () => {
+  const household = (a: ReturnType<typeof person>, b: ReturnType<typeof person>) => calculate({
+    year: 2025, province: 'ON', household: { maritalStatus: 'married', claimant: 'taxpayer', savingsBudget: 0 },
+    taxpayer: a, spouse: b,
+  });
+  const sum = (r: ReturnType<typeof household>) => r.taxpayer.cwb.amount + r.spouse!.cwb.amount;
+  it('uses the secondary earner exemption before the 15% family phaseout', () => {
+    const r = household(person({ employment: 30000 }), person({ employment: 20000 }));
+    const net = 50000 - r.taxpayer.payroll.cppEnhancedDeduction - r.spouse!.payroll.cppEnhancedDeduction;
+    const expected = 2813 - Math.max(0, net - 16386 - 30639) * .15;
+    expect(sum(r)).toBeCloseTo(expected, 2);
+    expect(r.taxpayer.cwb.reason).toContain('secondary-earner exemption $16,386');
+  });
+  it('caps the exemption at the lower working earner’s net income after RRSP', () => {
+    const a = person({ employment: 35000 });
+    const b = person({ employment: 10000 });
+    b.deductions.rrspContributions = 9000;
+    b.deductions.rrspDeductionLimit = 9000;
+    const r = household(a,b);
+    const aNet = 35000 - r.taxpayer.payroll.cppEnhancedDeduction;
+    expect(sum(r)).toBeCloseTo(2813 - (aNet - 30639) * .15, 2);
+    expect(r.taxpayer.cwb.reason).toContain('exemption $935');
+  });
+  it('uses the family rate for a single parent', () => {
+    const a = person({ employment: 18000 });
+    a.deductions.numChildrenUnder7 = 1;
+    const r = calculate({ year: 2025, province: 'ON', household: { maritalStatus: 'single' }, taxpayer: a });
+    expect(r.taxpayer.cwb.amount).toBe(2813);
+  });
+  it('calculates each disability supplement on its own working income', () => {
+    const r = household(person({ employment: 1000, hasDisabilityDTC: true, cwbDisabilityEligible: true }),
+      person({ employment: 25000, hasDisabilityDTC: true, cwbDisabilityEligible: true }));
+    expect(r.taxpayer.cwb.amount).toBeLessThanOrEqual(2813);
+    expect(sum(r)).toBeCloseTo(2813 + 843, 2);
+  });
+  it('pays both eligible spouses their own disability supplement', () => {
+    const r = household(person({ employment: 20000, hasDisabilityDTC: true, cwbDisabilityEligible: true }),
+      person({ employment: 10000, hasDisabilityDTC: true, cwbDisabilityEligible: true }));
+    expect(sum(r)).toBe(2813 + 843 * 2);
+    expect(Math.min(r.taxpayer.cwb.amount, r.spouse!.cwb.amount)).toBe(843);
+  });
+  it('caps line 41500 at line 45300 even if the RC210 is higher', () => {
+    expect(single({ employment: 40000, acwbReceived: 800 }).taxpayer.acwbReceived).toBe(0);
+    expect(single({ employment: 15000, acwbReceived: 2000 }).taxpayer.acwbReceived).toBe(1633);
+  });
+  it('allocates both basic RC210 amounts to the family basic claimant', () => {
+    const r = household(person({ employment: 20000, acwbReceived: 500 }),person({ employment: 10000, acwbReceived: 400 }));
+    expect(r.taxpayer.acwbReceived + r.spouse!.acwbReceived).toBe(900);
+    expect([r.taxpayer, r.spouse!].find(x => x.cwb.amount > 0)?.acwbReceived).toBe(900);
+  });
+  it('uses only the eligible spouse column when the other is excluded', () => {
+    const a = person({ employment: 20000 });
+    const b = { ...person({ employment: 50000 }), benefits: { ...person().benefits, cwbDetails: { excluded: true } } };
+    const r = household(a, b);
+    expect(r.taxpayer.cwb.amount).toBe(1633);
+    expect(r.spouse!.cwb.amount).toBe(0);
+  });
+  it('adds qualifying other working income and subtracts UCCB/RDSP from AFNI', () => {
+    const a = person({ employment: 5000 });
+    a.income.other = 5000;
+    const r = calculate({ year: 2025, province: 'ON', household: { maritalStatus: 'single' },
+      taxpayer: { ...a, benefits: { ...a.benefits, cwbDetails: { additionalWorkingIncome: 4000, uccbRdspIncome: 1000 } } } });
+    expect(r.taxpayer.cwb.amount).toBe(1620);
+    expect(r.taxpayer.cwb.reason).toContain('$9,000 of working income');
   });
 });

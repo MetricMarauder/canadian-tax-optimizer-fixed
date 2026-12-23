@@ -70,6 +70,7 @@
   },
   "benefits": {
     "cwb": {
+      "secondaryEarnerExemption": 16714,
       "singleMax": 1666,
       "familyMax": 2869,
       "singlePhaseoutStart": 27392,
@@ -1286,3 +1287,4 @@
     "tfsaAnnualLimit": 7000
   }
 }
+

@@ -165,7 +165,7 @@ export function calculateOptimizedHouseholdFromItems(
     // (exceptions such as full-time school, incarceration or infirmity are not modelled).
     childCareClaimant: totalChildCareExpenses > 0 ? lowerNetIncomeSpouse(ctx) : null,
     benefitClaimant: initialClaimant(p => p.benefits.includeBenefitsEstimates),
-    cwbClaimant: initialClaimant(p => p.benefits.cwbEligible || p.benefits.cwbDisabilityEligible),
+    cwbClaimant: initialClaimant(canClaimBasicCwb),
     personalAmountClaimant: req.household.claimant,
     disabilityTransferFrom: null,
     disabilityTransferFederalBase: 0,
@@ -414,17 +414,25 @@ function federalBasicPersonalAmountBase(cfg: TaxYearConfig, netIncome: number): 
  * one claimant at a time. Tuition and disability transfers are then tested together for
  * each claimant combination: moving a donation can change how much tuition is unused.
  */
+function canClaimBasicCwb(p: PersonInput): boolean {
+  const d = p.benefits.cwbDetails;
+  return p.benefits.cwbEligible && !d?.excluded &&
+    p.income.employment + (d?.additionalWorkingIncome ?? 0) + (d?.exemptWorkingIncome ?? 0) > 0;
+}
+
 function optimizePlan(initialPlan: OptimizationPlan, ctx: OptimizationContext): Evaluation {
   const taxpayer = ctx.taxpayerBase;
   const spouse = ctx.spouseBase;
   const donations: Claimant[] = taxpayer.credits.donations + spouse.credits.donations > 0
     ? [null, 'taxpayer', 'spouse'] : [null];
   const benefits: Claimant[] = [null];
-  const cwb: Claimant[] = [null];
+  const cwb: Claimant[] = [];
   for (const [who, p] of [['taxpayer', taxpayer], ['spouse', spouse]] as const) {
     if (p.benefits.includeBenefitsEstimates) benefits.push(who);
-    if (p.benefits.cwbEligible || p.benefits.cwbDisabilityEligible) cwb.push(who);
+    if (canClaimBasicCwb(p)) cwb.push(who);
   }
+
+  if (!cwb.length) cwb.push(null);
 
   // Normally the lower-net-income spouse must claim child care. At equal
   // pre-child-care income, CRA allows the spouses to elect either claimant.
@@ -636,8 +644,10 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
   const spouseClaimsBenefits = plan.benefitClaimant === 'spouse';
   const taxpayerClaimsCwb = plan.cwbClaimant === 'taxpayer';
   const spouseClaimsCwb = plan.cwbClaimant === 'spouse';
-  const bothDisabilityCwbEligible =
-    taxpayer.benefits.cwbDisabilityEligible && spouse.benefits.cwbDisabilityEligible;
+  const bothDisabilityCwbEligible = taxpayer.credits.hasDisabilityDTC && spouse.credits.hasDisabilityDTC;
+  const householdDependant = [taxpayer, spouse].some(p => p.benefits.cwbDetails?.eligibleDependant ??
+    (p.deductions.numChildrenUnder7 + p.deductions.numChildren7to16 + p.deductions.numChildrenDTCEligible > 0));
+  const basicAdvances = (taxpayer.benefits.acwbReceived ?? 0) + (spouse.benefits.acwbReceived ?? 0);
 
   const totalDependants =
     ctx.taxpayerBase.deductions.numChildrenUnder7 +
@@ -654,12 +664,16 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
       // CARE goes with the child care deduction (claimed by whoever deducts the expenses).
       claimCareCredit: true,
       cwbClaimBasic: taxpayerClaimsCwb,
-      cwbClaimDisability: taxpayerClaimsCwb,
+      cwbClaimDisability: taxpayer.benefits.cwbDisabilityEligible,
       cwbDisabilityBothEligible: bothDisabilityCwbEligible,
     },
     credits: {},
     year: ctx.year,
     spouseEmploymentIncome: spouse.income.employment,
+    spouseCwbDetails: spouse.benefits.cwbDetails,
+    spouseCwbNetIncome: estimateNetIncome(buildUserContext(ctx, spouse), true),
+    cwbHouseholdDependant: householdDependant,
+    acwbBasicAllocated: taxpayerClaimsCwb || !plan.cwbClaimant ? basicAdvances : 0,
     // Rent/property-tax based credits are claimed once, by the spouse who claims household benefits.
     housing: taxpayerClaimsBenefits ? ctx.housing : undefined,
     // Provincial low-income tax reduction: dependants are claimed by the higher-income spouse.
@@ -671,12 +685,16 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
       claimHouseholdBenefits: spouseClaimsBenefits,
       claimCareCredit: true,
       cwbClaimBasic: spouseClaimsCwb,
-      cwbClaimDisability: spouseClaimsCwb,
+      cwbClaimDisability: spouse.benefits.cwbDisabilityEligible,
       cwbDisabilityBothEligible: bothDisabilityCwbEligible,
     },
     credits: {},
     year: ctx.year,
     spouseEmploymentIncome: taxpayer.income.employment,
+    spouseCwbDetails: taxpayer.benefits.cwbDetails,
+    spouseCwbNetIncome: estimateNetIncome(buildUserContext(ctx, taxpayer), true),
+    cwbHouseholdDependant: householdDependant,
+    acwbBasicAllocated: spouseClaimsCwb ? basicAdvances : 0,
     housing: spouseClaimsBenefits ? ctx.housing : undefined,
     taxReductionDependants: higherIncome === 'spouse' ? totalDependants : 0,
   };

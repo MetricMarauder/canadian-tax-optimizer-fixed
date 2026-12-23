@@ -112,3 +112,23 @@ combined signed refund (an amount owing reduces it), then the smaller difference
 then higher separate benefits.
 
 The website defaults to filing-only (blank or zero additional budget). It compares eligible existing claim arrangements, displays both signed refunds and the refund gap before and after optimization, and explains estimated tuition transfer limits. A positive additional budget opts into contribution planning. The website shows projected refunds after the recommended **additional** RRSP/FHSA contributions beside the as-entered returns, including both refund gaps. Existing contributions remain with their owners. Only unused eligible tuition can transfer within the remaining Schedule 11 limit. The numerical allocation search covers the permitted interval and refines multiple contenders and refund crossings; it is bounded, not an exhaustive cent-by-cent proof of the optimum. The total contribution amount is established by the marginal-rate and budget policy before rebalancing.
+
+### Canada Workers Benefit — Schedule 6
+
+The 2025 general federal Schedule 6 is the reference for the CWB calculation:
+https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5000-s6/5000-s6-25e.pdf
+
+Working income includes both eligible spouses' earnings and any entered additional
+qualifying/exempt amounts. Adjusted net income includes the Schedule 6 UCCB/RDSP
+and optional exempt-income adjustments. Line 14 subtracts the lesser of the lower
+working-income earner's working income, adjusted net income and $16,386 in 2025.
+The basic phase-out uses the exact statutory rate; each DTC-eligible person claims
+their own disability supplement using their own working income. RC210 box 10
+amounts are combined on the basic claimant's return, box 11 amounts remain
+individual, and line 41500 is capped at that return's line 45300.
+
+The additional fields supplement the simplified T1 model: taxable working income
+and UCCB/RDSP income must also be included in ordinary income, and unmodeled
+deductions or other tax complexities can still affect line 23600. 2026 amounts
+are indexed estimates; Alberta, Quebec and Nunavut have different rate schedules,
+not implemented in this change.
