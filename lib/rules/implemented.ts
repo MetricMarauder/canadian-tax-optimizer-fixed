@@ -173,7 +173,9 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     // Step 2: exact statutory phase-in and phase-out rates.
     const { max, start } = rate;
     const end = ctx.province === 'QC' ? round2(start + max / rate.reduction) : Math.ceil(start + max / rate.reduction);
-    const basicPhaseIn = Math.min(max, Math.max(0, workingIncome - rate.base) * rate.rate);
+    const workAboveBase = Math.max(0, workingIncome - rate.base);
+    const uncappedBenefit = workAboveBase * rate.rate;
+    const basicPhaseIn = Math.min(max, uncappedBenefit);
     const basicReduction = Math.max(0, ani - start) * rate.reduction;
     const basicEntitlement = ctx.benefits.cwbEligible
       ? round2(Math.max(0, basicPhaseIn
@@ -198,7 +200,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     else if (workingIncome <= rate.base && ctx.benefits.cwbEligible) reason = `It needs more than ${dollars(rate.base)} of ${whose}working income.`;
     else if (ani >= end && ctx.benefits.cwbEligible) reason = `Adjusted ${whose}net income is above the ${dollars(end)} limit for ${family ? 'a family' : 'a single person'}.`;
     const basicArithmetic = ctx.benefits.cwbEligible ? 
-      ` Step 2: min(${dollars(max)}, ${formatPct(rate.rate)} × working income above ${dollars(rate.base)}) = ${dollars(round2(basicPhaseIn))} (line 22). Subtract ${formatPct(rate.reduction)} × adjusted net income above ${dollars(start)} = ${dollars(round2(basicReduction))} (line 27). Basic entitlement (line 28): ${dollars(basicEntitlement)}.` : '';
+      ` Step 2 (lines 16–19): ${whose}working income ${dollars(workingIncome)} less ${dollars(rate.base)} leaves ${dollars(round2(workAboveBase))} above the base. At ${formatPct(rate.rate)}, this gives ${dollars(round2(uncappedBenefit))} (line 20). The maximum is ${dollars(max)} (line 21). The smaller amount is ${dollars(round2(basicPhaseIn))} (line 22). Adjusted ${whose}net income ${dollars(ani)} above the ${dollars(start)} threshold amounts to ${dollars(round2(Math.max(0, ani - start)))} (lines 23–25). At ${formatPct(rate.reduction)} (line 26), the reduction is ${dollars(round2(basicReduction))} (line 27). Basic entitlement (line 28): ${dollars(basicEntitlement)}.` : '';
     const disabilityArithmetic = ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC ?
       ` Step 3: individual phase-in ${dollars(round2(disabilityPhaseIn))}, less ${formatPct(disabilityRate)} × adjusted net income above ${dollars(disabilityStart)}, gives ${dollars(disability)} (line 40).` : '';
     return { ...applied(total, withAudit(`Basic amount ${dollars(base)}; individual disability supplement ${dollars(disability)} (line 45300: ${dollars(total)}).`) + basicArithmetic + disabilityArithmetic,
