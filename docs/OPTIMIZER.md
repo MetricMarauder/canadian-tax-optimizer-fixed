@@ -129,6 +129,16 @@ individual, and line 41500 is capped at that return's line 45300.
 
 The additional fields supplement the simplified T1 model: taxable working income
 and UCCB/RDSP income must also be included in ordinary income, and unmodeled
-deductions or other tax complexities can still affect line 23600. 2026 amounts
-are indexed estimates; Alberta, Quebec and Nunavut have different rate schedules,
-not implemented in this change.
+deductions or other tax complexities can still affect line 23600. 2026 amounts are indexed estimates; Alberta, Quebec and Nunavut use their respective 2025 Schedule 6 rates and estimated 2026 indexed amounts.
+
+
+The CWB result separately displays line 45300, the total RC210 advances reported,
+the capped line 41500 adjustment, and the net effect on the return. Advances
+received in the year are based on the prior year's entitlement; they are not
+automatically inferred as half of the current year's benefit.
+
+The optional RRSP proximity indicator recalculates the return under hypothetical
+additional deductions of at most $3,000. It evaluates both spouse allocation
+directions, checks the secondary-earner exemption, uses known deduction limits,
+and marks missing room as unconfirmed. It never alters the baseline refund or
+the spending budget.

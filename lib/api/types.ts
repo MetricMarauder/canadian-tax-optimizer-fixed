@@ -188,8 +188,17 @@ export type ReturnResult = {
   benefitsPaidSeparatelyTotal: number;
   benefitsPaidSeparately: AppliedItem[];
   /** Canada Workers Benefit on this return, with why it is or isn't paid. */
-  cwb: { amount: number; reason: string };
-  /** Advance CWB payments already received, added to tax on line 41500. */
+  cwb: {
+    amount: number;
+    reason: string;
+    basicAmount: number;
+    disabilityAmount: number;
+    advanceReported: number;
+    advanceApplied: number;
+    netAtFiling: number;
+    incomeReductionToQualify?: number;
+  };
+  /** Capped RC210 reconciliation added to tax on line 41500 (not the raw slip amount). */
   acwbReceived: number;
   /** Employee CPP/EI estimated from employment income. */
   payroll: PayrollSummary;
@@ -238,6 +247,16 @@ export type CalculateResponse = {
   province: Province;
   taxpayer: ReturnResult;
   spouse?: ReturnResult;
+  /** Hypothetical RRSP-only CWB eligibility opportunity; never applied to the actual refund. */
+  cwbRrspOpportunity?: {
+    minimumRrsp: number;
+    modeledRrsp: number;
+    taxpayerRrsp: number;
+    spouseRrsp: number;
+    annualCwb: number;
+    netCwbAtFiling: number;
+    roomUnconfirmed: boolean;
+  };
   /** Compare legally eligible filing arrangements without spending any more money. */
   filingOptimization?: {
     before: ContributionRefunds;

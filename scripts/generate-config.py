@@ -329,7 +329,7 @@ def config_2025():
     qc["notes"] = [
         "Quebec is simplified: TP-1 is approximated with Quebec brackets, the basic, living-alone and donation credits, the deduction for workers and the dividend credit. Quebec disability, spouse-transfer and medical credits are not modelled.",
         "Federal tax for Quebec residents is reduced by the 16.5% Quebec abatement; QPP/QPIP and the reduced EI rate replace CPP/EI.",
-        "The CWB uses the general federal parameters; Quebec, Alberta and Nunavut have modified CWB amounts.",
+        "2026 CWB amounts are preliminary estimates; provincial Schedule 6 variants are modeled.",
         "Family allowance reduction rate (4%) and single-parent threshold are estimates.",
     ]
     provinces["QC"] = qc

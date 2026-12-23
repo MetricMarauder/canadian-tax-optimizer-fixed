@@ -204,8 +204,17 @@ export function calculateTaxFromItems(
   // while the full CWB is claimed on line 45300.
   const acwbReported = Math.max(0, overrides?.acwbBasicAllocated ?? person.benefits.acwbReceived ?? 0) + Math.max(0, person.benefits.acwbDisabilityReceived ?? 0);
   const cwbRow = explanation.find((r) => /^canada workers benefit/i.test(r.name));
-  const cwb = { amount: round2(cwbRow?.applied ? cwbRow.amountApplied ?? 0 : 0), reason: cwbRow?.reason ?? '' };
-  const acwbReceived = round2(Math.min(acwbReported, cwb.amount)); // Schedule 6 line 49
+  const cwbAmount = round2(cwbRow?.applied ? cwbRow.amountApplied ?? 0 : 0);
+  const acwbReceived = round2(Math.min(acwbReported, cwbAmount)); // Schedule 6 line 49
+  const cwb = {
+    amount: cwbAmount, reason: cwbRow?.reason ?? '',
+    basicAmount: engine.cwbAmounts?.basic ?? 0,
+    disabilityAmount: engine.cwbAmounts?.disability ?? 0,
+    advanceReported: round2(acwbReported),
+    advanceApplied: acwbReceived,
+    netAtFiling: round2(cwbAmount - acwbReceived),
+    incomeReductionToQualify: engine.cwbAmounts?.incomeReductionToQualify,
+  };
   const acwbRow = explanation.find((r) => /^advanced canada workers benefit/i.test(r.name));
   if (acwbRow) {
     acwbRow.applied = acwbReceived > 0;

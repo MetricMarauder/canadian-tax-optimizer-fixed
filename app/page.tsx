@@ -524,20 +524,41 @@ function PersonResult({ title, r }: { title: string; r: ReturnResult }) {
 
 /** The Canada Workers Benefit always gets a line, with the reason when it is $0. */
 function CwbSummary({ r }: { r: ReturnResult }) {
-  const paid = r.cwb.amount >= 0.5;
+  const c = r.cwb;
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium text-slate-800">Canada Workers Benefit</span>
-        <span className="shrink-0 font-semibold tabular-nums text-slate-900">{money(r.cwb.amount)}</span>
+        <span className="font-medium text-slate-800">Canada Workers Benefit — annual entitlement (line 45300)</span>
+        <span className="shrink-0 font-semibold tabular-nums text-slate-900">{exactMoney(c.amount)}</span>
       </div>
-      {r.cwb.reason && <p className="mt-1 text-xs text-slate-600">{paid ? r.cwb.reason : `Not paid. ${r.cwb.reason}`}</p>}
-      {r.acwbReceived > 0 && (
-        <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2">
-          <span className="text-slate-700">RC210 advance adjustment — Schedule 6 line 49 (T1 line 41500)</span>
-          <span className="shrink-0 font-medium tabular-nums text-rose-700">−{money(r.acwbReceived)}</span>
-        </div>
-      )}
+      {c.reason && <p className="mt-1 text-xs text-slate-600">{c.reason}</p>}
+      <dl className="mt-2 space-y-1 border-t border-slate-200 pt-2">
+        <div className="flex justify-between gap-3"><dt>Basic CWB</dt><dd className="tabular-nums">{exactMoney(c.basicAmount)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Disability supplement</dt><dd className="tabular-nums">{exactMoney(c.disabilityAmount)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>RC210 advances reported</dt><dd className="tabular-nums">{exactMoney(c.advanceReported)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Advance adjustment (line 41500)</dt><dd className="tabular-nums text-rose-700">−{exactMoney(c.advanceApplied)}</dd></div>
+        <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 font-semibold"><dt>CWB remaining on this return</dt><dd className="tabular-nums text-emerald-800">{exactMoney(c.netAtFiling)}</dd></div>
+      </dl>
+      {c.advanceReported > c.advanceApplied && <p className="mt-1 text-xs text-slate-600">Excess advances are not repaid; the adjustment is capped at current entitlement.</p>}
+      {c.advanceReported === 0 && <p className="mt-1 text-xs text-slate-600">No RC210 advances entered. Prior-year advances are not estimated or automatically deducted.</p>}
+    </div>
+  );
+}
+
+function CwbRrspCard({ result }: { result: CalculateResponse }) {
+  const o = result.cwbRrspOpportunity;
+  if (!o) return null;
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+      <h3 className="text-base font-semibold">CWB eligibility within $3,000 of RRSP deductions</h3>
+      <p className="mt-1">A hypothetical additional deductible RRSP contribution of about <strong>{exactMoney(o.minimumRrsp)}</strong> would first unlock CWB. At that threshold the benefit may be only a few cents.</p>
+      <dl className="mt-3 space-y-1">
+        <div className="flex justify-between gap-3"><dt>Additional RRSP tested</dt><dd className="font-medium tabular-nums">{exactMoney(o.modeledRrsp)}</dd></div>
+        {result.spouse && <div className="flex justify-between gap-3"><dt>Tested allocation (you / spouse)</dt><dd className="tabular-nums">{exactMoney(o.taxpayerRrsp)} / {exactMoney(o.spouseRrsp)}</dd></div>}
+        <div className="flex justify-between gap-3"><dt>Projected annual CWB</dt><dd className="font-medium tabular-nums">{exactMoney(o.annualCwb)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Projected CWB remaining on return after RC210</dt><dd className="font-semibold tabular-nums">{exactMoney(o.netCwbAtFiling)}</dd></div>
+      </dl>
+      <p className="mt-3 text-xs">This is a what-if only. No contribution is assumed in your current refund or made on your behalf. {o.roomUnconfirmed ? 'RRSP room is unconfirmed; check your CRA notice of assessment before relying on this estimate.' : 'Uses the RRSP deduction limits entered.'} {result.year === 2026 ? '2026 CWB parameters are preliminary.' : ''}</p>
     </div>
   );
 }
@@ -807,6 +828,7 @@ function Results({
       </div>
 
       <FilingCard result={result} />
+      <CwbRrspCard result={result} />
 
       <AdviceCard status={adviceStatus} advice={advice} couple={!!result.spouse} />
 

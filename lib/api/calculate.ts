@@ -4,6 +4,7 @@ import { CalculateRequestSchema } from '@/lib/api/schema';
 import { calculateOptimizedHouseholdFromItems } from '@/lib/tax/household';
 import { optimizeContributionSplit } from '@/lib/tax/contributionSplit';
 import { adviseContributions } from '@/lib/tax/contributionAdvice';
+import { cwbRrspOpportunity } from '@/lib/tax/cwbRrspOpportunity';
 import { RULE_ITEMS } from '@/lib/rules/catalog';
 
 /** Validates and normalizes a calculate request (throws a readable error if invalid). */
@@ -30,7 +31,9 @@ export function parseCalculateRequest(input: unknown): CalculateRequest {
  * browser, so no income data is sent to a server.
  */
 export function calculate(input: unknown): CalculateResponse {
-  return calculateOptimizedHouseholdFromItems(parseCalculateRequest(input), RULE_ITEMS);
+  const req = parseCalculateRequest(input);
+  const result = calculateOptimizedHouseholdFromItems(req, RULE_ITEMS);
+  return { ...result, cwbRrspOpportunity: cwbRrspOpportunity(req, result, RULE_ITEMS) };
 }
 
 /**

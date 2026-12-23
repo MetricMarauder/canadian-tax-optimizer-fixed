@@ -165,7 +165,7 @@ export function calculateOptimizedHouseholdFromItems(
     // (exceptions such as full-time school, incarceration or infirmity are not modelled).
     childCareClaimant: totalChildCareExpenses > 0 ? lowerNetIncomeSpouse(ctx) : null,
     benefitClaimant: initialClaimant(p => p.benefits.includeBenefitsEstimates),
-    cwbClaimant: initialClaimant(canClaimBasicCwb),
+    cwbClaimant: initialClaimant(p => canClaimBasicCwb(p) && p.credits.hasDisabilityDTC && p.benefits.cwbDisabilityEligible) ?? initialClaimant(canClaimBasicCwb),
     personalAmountClaimant: req.household.claimant,
     disabilityTransferFrom: null,
     disabilityTransferFederalBase: 0,
@@ -239,7 +239,7 @@ export function calculateOptimizedHouseholdFromItems(
       disabilityTransferFederalBase: best.plan.disabilityTransferFederalBase,
       disabilityTransferProvincialBase: best.plan.disabilityTransferProvincialBase,
       benefitClaimant: hasBenefitEligibility ? best.plan.benefitClaimant : null,
-      cwbClaimant: hasCwbEligibility && (best.taxpayer.cwb.amount > 0 || best.spouse.cwb.amount > 0) ? best.plan.cwbClaimant : null,
+      cwbClaimant: hasCwbEligibility && (best.taxpayer.cwb.basicAmount > 0 || best.spouse.cwb.basicAmount > 0) ? best.plan.cwbClaimant : null,
     },
   };
 }
@@ -432,6 +432,13 @@ function optimizePlan(initialPlan: OptimizationPlan, ctx: OptimizationContext): 
     if (canClaimBasicCwb(p)) cwb.push(who);
   }
 
+  const dtcClaimants = cwb.filter(w => {
+    const p = w === 'spouse' ? spouse : taxpayer;
+    return p.credits.hasDisabilityDTC && p.benefits.cwbDisabilityEligible;
+  });
+  if (dtcClaimants.length === 1 && cwb.length === 2) {
+    cwb.splice(0, cwb.length, dtcClaimants[0]);
+  }
   if (!cwb.length) cwb.push(null);
 
   // Normally the lower-net-income spouse must claim child care. At equal

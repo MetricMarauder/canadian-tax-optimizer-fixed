@@ -1,4 +1,5 @@
 import type { MappingFn, RuleResult, UserContext } from '@/lib/rules/types';
+import { cwbRates } from '@/lib/tax/cwbRates';
 import { computePayroll, formatPct, totalIncome } from '@/lib/tax/income';
 
 const cwbDollarFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
@@ -137,6 +138,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const hasSpouse = ctx.maritalStatus !== 'single' && !partner?.excluded;
     const hasChildren = ctx.cwbHouseholdDependant ?? own?.eligibleDependant ?? (estimateChildrenCount(ctx) > 0);
     const family = hasSpouse || hasChildren;
+    const rate = cwbRates(ctx.config, ctx.province, hasSpouse, hasChildren);
     const claimBasic = ctx.benefits.cwbClaimBasic ?? ctx.benefits.cwbEligible;
     const claimDisability = ctx.benefits.cwbClaimDisability ?? ctx.benefits.cwbDisabilityEligible;
     const no = (reason: string) => applied(0, '', reason, 'C', 'refundableCreditOrBenefit');
@@ -165,31 +167,42 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const dollars = (n: number) => `$${cwbDollarFormatter.format(n)}`;
     const whose = family ? 'family ' : '';
     const audit = `Schedule 6: ${dollars(workingIncome)} of ${whose}working income (line 6); adjusted net incomes ${dollars(selfNet + spouseNet)} (line 13), less secondary-earner exemption ${dollars(exemption)} (line 14) = ${dollars(ani)} adjusted ${whose}net income (line 15).`;
-    const caveat = ['AB','QC','NU'].includes(ctx.province) ? ' General federal rates only; this province/territory has a different Schedule 6.' : '';
+    const caveat = ctx.config.year === 2026 ? ' 2026 parameters are preliminary estimates.' : '';
     const withAudit = (reason: string) => `${reason} ${audit}${caveat}`;
     if (selfWork <= 0) return no(withAudit('The claimant must have working income.'));
     // Step 2: exact statutory phase-in and phase-out rates.
-    const max = family ? cfg.familyMax : cfg.singleMax;
-    const start = family ? cfg.familyPhaseoutStart : cfg.singlePhaseoutStart;
-    const end = family ? cfg.familyPhaseoutEnd : cfg.singlePhaseoutEnd;
+    const { max, start } = rate;
+    const end = ctx.province === 'QC' ? round2(start + max / rate.reduction) : Math.ceil(start + max / rate.reduction);
+    const basicPhaseIn = Math.min(max, Math.max(0, workingIncome - rate.base) * rate.rate);
+    const basicReduction = Math.max(0, ani - start) * rate.reduction;
     const basicEntitlement = ctx.benefits.cwbEligible
-      ? round2(Math.max(0, Math.min(max, Math.max(0, workingIncome - cfg.workingIncomeBase) * cfg.phaseInRate)
-        - Math.max(0, ani - start) * cfg.phaseOutRate)) : 0;
+      ? round2(Math.max(0, basicPhaseIn
+        - basicReduction)) : 0;
     const base = claimBasic ? basicEntitlement : 0;
     // Step 3: individual work income, individual supplement, family AFNI.
-    const disabilityStart = family ? cfg.disabilityFamilyStart : cfg.disabilitySingleStart;
-    const disabilityRate = hasSpouse && ctx.benefits.cwbDisabilityBothEligible ? cfg.phaseOutRate / 2 : cfg.phaseOutRate;
+    const disabilityStart = rate.disabilityStart;
+    const disabilityRate = hasSpouse && ctx.benefits.cwbDisabilityBothEligible ? rate.disabilityReduction / 2 : rate.disabilityReduction;
+    const disabilityPhaseIn = Math.min(rate.disabilityMax, Math.max(0, selfWork - rate.disabilityBase) * rate.disabilityRate);
     const disability = claimDisability && ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC
-      ? round2(Math.max(0, Math.min(cfg.disabilityMax, Math.max(0, selfWork - cfg.disabilityWorkingIncomeBase) * cfg.disabilityPhaseInRate)
+      ? round2(Math.max(0, disabilityPhaseIn
         - Math.max(0, ani - disabilityStart) * disabilityRate)) : 0;
     const total = round2(base + disability);
+    const incomeGaps: number[] = [];
+    if (ctx.benefits.cwbEligible && basicPhaseIn > 0) incomeGaps.push(Math.max(0, ani - start - basicPhaseIn / rate.reduction));
+    if (ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC && disabilityPhaseIn > 0) {
+      incomeGaps.push(Math.max(0, ani - disabilityStart - disabilityPhaseIn / disabilityRate));
+    }
     let reason = 'Not payable with these amounts.';
     if (!claimBasic && basicEntitlement > 0) reason = 'Basic CWB is claimed on your spouse’s return instead.';
     else if (ctx.benefits.cwbDisabilityEligible && !ctx.credits.hasDisabilityDTC) reason = 'The disability supplement requires DTC eligibility.';
-    else if (workingIncome <= cfg.workingIncomeBase && ctx.benefits.cwbEligible) reason = `It needs more than ${dollars(cfg.workingIncomeBase)} of ${whose}working income.`;
+    else if (workingIncome <= rate.base && ctx.benefits.cwbEligible) reason = `It needs more than ${dollars(rate.base)} of ${whose}working income.`;
     else if (ani >= end && ctx.benefits.cwbEligible) reason = `Adjusted ${whose}net income is above the ${dollars(end)} limit for ${family ? 'a family' : 'a single person'}.`;
-    return applied(total, withAudit(`Basic amount ${dollars(base)}; individual disability supplement ${dollars(disability)} (line 45300: ${dollars(total)}).`),
-      withAudit(reason), 'C', 'refundableCreditOrBenefit');
+    const basicArithmetic = ctx.benefits.cwbEligible ? 
+      ` Step 2: min(${dollars(max)}, ${formatPct(rate.rate)} × working income above ${dollars(rate.base)}) = ${dollars(round2(basicPhaseIn))} (line 22). Subtract ${formatPct(rate.reduction)} × adjusted net income above ${dollars(start)} = ${dollars(round2(basicReduction))} (line 27). Basic entitlement (line 28): ${dollars(basicEntitlement)}.` : '';
+    const disabilityArithmetic = ctx.benefits.cwbDisabilityEligible && ctx.credits.hasDisabilityDTC ?
+      ` Step 3: individual phase-in ${dollars(round2(disabilityPhaseIn))}, less ${formatPct(disabilityRate)} × adjusted net income above ${dollars(disabilityStart)}, gives ${dollars(disability)} (line 40).` : '';
+    return { ...applied(total, withAudit(`Basic amount ${dollars(base)}; individual disability supplement ${dollars(disability)} (line 45300: ${dollars(total)}).`) + basicArithmetic + disabilityArithmetic,
+      withAudit(reason) + basicArithmetic + disabilityArithmetic, 'C', 'refundableCreditOrBenefit'), cwbAmounts: { basic: base, disability, incomeReductionToQualify: incomeGaps.length ? Math.min(...incomeGaps) : undefined } };
   },
   'gst hst credit': (ctx) => {
     if (!ctx.benefits.includeBenefitsEstimates) {

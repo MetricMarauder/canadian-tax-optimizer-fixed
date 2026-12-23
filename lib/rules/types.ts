@@ -84,6 +84,7 @@ export type RuleResult = {
   applied: boolean;
   amount: number;
   reason: string;
+  cwbAmounts?: { basic: number; disability: number; incomeReductionToQualify?: number };
   // A: deduction, B: credit, C: benefit/transfer
   prong: 'A' | 'B' | 'C';
   kind: 'deduction' | 'nonRefundableCredit' | 'refundableCreditOrBenefit';

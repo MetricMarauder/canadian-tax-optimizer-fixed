@@ -42,7 +42,7 @@ export default function CwbPage() {
       />
       <Note>
         2026 figures are our estimates until CRA publishes the official amounts. Alberta, Quebec and Nunavut set their
-        own CWB amounts, so the figures there differ.
+        own CWB amounts, so the general figures above differ from their province-specific calculations.
       </Note>
 
       <h2>How it&apos;s calculated</h2>
@@ -74,7 +74,7 @@ export default function CwbPage() {
       <h2>When it&apos;s paid</h2>
       <p>
         You claim the CWB on your tax return (line 45300) and eligible advance payments are reconciled on line 41500, capped at the current CWB claim. If you got it the year before, CRA
-        also pays part of it in advance during the year.
+        also pays part of the previous year's entitlement in advance during the year. The actual RC210 slip amounts, not an assumed half of the current year's benefit, determine the adjustment.
       </p>
       <p>
         The <Link href="/">calculator</Link> includes the CWB in your refund and, for couples, picks the spouse who

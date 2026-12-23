@@ -41,6 +41,7 @@ export type EngineOutput = {
   /** Benefits paid separately by CRA after assessment (e.g. CGEB, CCB) — not part of the refund. */
   benefitsPaidSeparately: AppliedItem[];
   explanation: ExplanationItem[];
+  cwbAmounts?: { basic: number; disability: number; incomeReductionToQualify?: number };
 };
 
 /**
@@ -54,6 +55,7 @@ export function runRules(items: RuleItem[], ctx: UserContext): EngineOutput {
   const refundableCreditsAndBenefitsApplied: AppliedItem[] = [];
   const benefitsPaidSeparately: AppliedItem[] = [];
   const explanation: ExplanationItem[] = [];
+  let cwbAmounts: EngineOutput["cwbAmounts"];
   // Several catalog rows can map to the same rule; each rule must only be applied once.
   const appliedRuleKeys = new Map<string, string>();
 
@@ -97,6 +99,7 @@ export function runRules(items: RuleItem[], ctx: UserContext): EngineOutput {
 
     const meta = mapping[key];
     const res = ruleFn(ctx, meta.params);
+    if (res.cwbAmounts) cwbAmounts = res.cwbAmounts;
 
     if (res.kind === 'deduction') {
       deductionsApplied.push(makeApplied(item, res.amount));
@@ -116,6 +119,7 @@ export function runRules(items: RuleItem[], ctx: UserContext): EngineOutput {
     refundableCreditsAndBenefitsApplied,
     benefitsPaidSeparately,
     explanation,
+    cwbAmounts,
   };
 }
 
@@ -143,3 +147,4 @@ function makeApplied(item: RuleItem, amount: number): AppliedItem {
     amount,
   };
 }
+
