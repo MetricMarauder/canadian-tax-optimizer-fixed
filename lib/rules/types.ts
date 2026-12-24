@@ -33,6 +33,9 @@ export type UserContext = {
   spouseCwbDetails?: CwbDetails;
   spouseCwbNetIncome?: number;
   cwbHouseholdDependant?: boolean;
+  householdChildren?: { under6: number; older: number };
+  spouseAge?: number;
+  spouseChildCareDeduction?: number;
   income: {
     employment: number;
     other: number;
@@ -49,11 +52,27 @@ export type UserContext = {
     numChildrenUnder7: number;
     numChildren7to16: number;
     numChildrenDTCEligible: number;
+  numChildrenAge6?: number; // subset of non-DTC children under 7
+  numChildrenAge17?: number; // additional, benefit-only
+  numChildrenDTCUnder6?: number; // subset of DTC children
+  numChildrenDTC18Plus?: number; // subset of DTC dependants, excluded from CCB
+  childCareAdditionalEarnedIncome?: number; // eligible income already included in other income
+  childCareVerifiedDeduction?: number; // completed T778 line 21400 for exceptional cases
+
   };
   credits: {
     hasDisabilityDTC: boolean;
     donations: number;
     tuitionFees: number;
+  medicalExpenses?: number; // eligible net, unreimbursed family expenses claimed here
+  medicalOtherDependants?: { netIncome: number; expenses: number }[];
+  medicalSupplementEligible?: boolean; // confirms full-year residency and eligibility
+  medicalSupplementAdditionalEarnings?: number;
+  caregiverAdultNetIncomes?: number[]; // eligible other adult dependants claimed by this person only
+  caregiverInfirmChildren?: number;
+  caregiverSpouse?: boolean;
+  caregiverEligibleAdultNetIncome?: number; // eligible single-filer adult dependant, Schedule 5
+
     disabilityTransferInFederalBase?: number;
     disabilityTransferOutFederalBase?: number;
     disabilityTransferInProvincialBase?: number;

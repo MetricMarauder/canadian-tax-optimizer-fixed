@@ -65,10 +65,10 @@ describe('seed scenarios (deterministic expected outputs)', () => {
     expect(res.refundOrOwing).toBeCloseTo(2974.92, 2);
     expect(res.taxPayableTotal).toBeCloseTo(158.08, 2);
     expect(res.provincial.lift).toBeCloseTo(12.28, 2);
-    // CWB is on the return; the GST/HST credit (CGEB, (356 + 165.42) × 1.25 = 651.78) and OSTC (378)
+    // CWB is on the return; the GST/HST credit (CGEB, 445 + 165.42 = 610.42) and OSTC (378)
     // are paid separately and are not in the refund.
     expect(res.refundableCreditsAndBenefitsTotal).toBeCloseTo(1633.0, 2);
-    expect(res.benefitsPaidSeparatelyTotal).toBeCloseTo(1029.78, 2);
+    expect(res.benefitsPaidSeparatelyTotal).toBeCloseTo(988.42, 2);
   });
 
   it('Scenario B: mid income single with RRSP + donations', () => {
@@ -121,7 +121,8 @@ describe('seed scenarios (deterministic expected outputs)', () => {
     const res = calculateFromItems(req, items);
     // LIFT: 875 − 5% × (net income 46,485 − 32,500) ≈ 175.75
     expect(res.provincial.lift).toBeCloseTo(175.75, 1);
-    expect(res.refundOrOwing).toBeCloseTo(10094.9, 2);
-    expect(res.refundableCreditsAndBenefitsTotal).toBeCloseTo(3440.0, 2);
+    expect(res.refundOrOwing).toBeCloseTo(9774.9, 2);
+    expect(res.refundableCreditsAndBenefitsTotal).toBeCloseTo(3120.0, 2);
   });
 });
+

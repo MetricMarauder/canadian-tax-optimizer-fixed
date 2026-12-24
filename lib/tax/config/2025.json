@@ -91,15 +91,15 @@
       "minimumAge": 19
     },
     "gstHst": {
-      "_note": "Canada Groceries and Essentials Benefit (formerly GST/HST credit) for July 2026–June 2027, based on the 2025 return: 2026-indexed amounts × 1.25. Phase-out threshold/rate not enhanced.",
-      "baseAdult": 356,
-      "baseSpouse": 356,
-      "baseSingleParentFirstChild": 356,
-      "perChild": 188,
+      "_note": "Canada Groceries and Essentials Benefit (formerly GST/HST credit) for July 2026–June 2027, based on the 2025 return: published CRA payment chart amounts.",
+      "baseAdult": 445,
+      "baseSpouse": 445,
+      "baseSingleParentFirstChild": 445,
+      "perChild": 234,
       "singleAdditionalBase": 11564,
-      "singleAdditionalMax": 187,
+      "singleAdditionalMax": 234,
       "singleAdditionalRate": 0.02,
-      "enhancementFactor": 1.25,
+      "enhancementFactor": 1,
       "reductionBase": 46432,
       "reductionRate": 0.05
     },
@@ -359,6 +359,10 @@
           "propertyAddOn": 73,
           "singleThreshold": 29047,
           "familyThreshold": 36309,
+          "seniorPropertyCap": 581,
+          "seniorPropertyAddOn": 617,
+          "seniorSingleThreshold": 36309,
+          "seniorFamilyThreshold": 43571,
           "rate": 0.02
         },
         {
@@ -372,8 +376,7 @@
         }
       ],
       "notes": [
-        "OEPTC uses the non-senior calculation; the senior version (higher maximum, age 64+) is not modelled.",
-        "OEPTC single-person threshold is assumed equal to the OSTC single threshold ($29,047)."
+        "OEPTC includes senior and non-senior rent/property tax calculations. Student residences, long-term care, reserves, shared custody and senior homeowner grant adjustment are not modeled."
       ],
       "surtax": [
         {
@@ -1265,4 +1268,3 @@
     "tfsaAnnualLimit": 7000
   }
 }
-

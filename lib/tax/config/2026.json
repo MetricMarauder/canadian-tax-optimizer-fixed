@@ -93,14 +93,14 @@
     },
     "gstHst": {
       "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-      "baseAdult": 363,
-      "baseSpouse": 363,
-      "baseSingleParentFirstChild": 363,
-      "perChild": 192,
+      "baseAdult": 454,
+      "baseSpouse": 454,
+      "baseSingleParentFirstChild": 454,
+      "perChild": 239,
       "singleAdditionalBase": 11795,
-      "singleAdditionalMax": 191,
+      "singleAdditionalMax": 239,
       "singleAdditionalRate": 0.02,
-      "enhancementFactor": 1.25,
+      "enhancementFactor": 1,
       "reductionBase": 47361,
       "reductionRate": 0.05
     },
@@ -360,6 +360,10 @@
           "propertyAddOn": 74,
           "singleThreshold": 29599,
           "familyThreshold": 36999,
+          "seniorPropertyCap": 592,
+          "seniorPropertyAddOn": 629,
+          "seniorSingleThreshold": 36999,
+          "seniorFamilyThreshold": 44399,
           "rate": 0.02
         },
         {
@@ -373,8 +377,7 @@
         }
       ],
       "notes": [
-        "OEPTC uses the non-senior calculation; the senior version (higher maximum, age 64+) is not modelled.",
-        "OEPTC single-person threshold is assumed equal to the OSTC single threshold ($29,047).",
+        "OEPTC includes senior and non-senior rent/property tax calculations. Student residences, long-term care, reserves, shared custody and senior homeowner grant adjustment are not modeled.",
         "OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
         "CARE table assumed unchanged for 2026."
       ],
@@ -1287,4 +1290,3 @@
     "tfsaAnnualLimit": 7000
   }
 }
-

@@ -41,6 +41,37 @@ describe('T4 payroll reconciliation', () => {
     expect(actual.taxpayer.refundableCreditsAndBenefitsTotal - normal.taxpayer.refundableCreditsAndBenefitsTotal).toBeCloseTo(450, 2);
   });
 
+  it('uses actual enhanced CPP for both spouses in the 2025 Schedule 6 phaseout', () => {
+    const a = { ...person(), income: { employment: 30000 }, benefits: { cwbEligible: true, includeBenefitsEstimates: false } };
+    const b = { ...person(), income: { employment: 20000 }, benefits: { cwbEligible: true, includeBenefitsEstimates: false } };
+    const input = { year: 2025, province: 'ON', household: { maritalStatus: 'married', savingsBudget: 0 }, taxpayer: a };
+    const normal = calculate({ ...input, spouse: b });
+    const actual = calculate({ ...input, spouse: { ...b, payrollSlips: {
+      cpp: 595, cpp2: 0, pensionableEarnings: 13500,
+    } } });
+    const cwb = (r: typeof actual) => r.taxpayer.cwb.amount + r.spouse!.cwb.amount;
+    expect(normal.spouse!.payroll.cppEnhancedDeduction).toBe(165);
+    expect(actual.spouse!.payroll.cppEnhancedDeduction).toBe(100);
+    expect(cwb(actual)).toBeCloseTo(2813 - (50000 - 265 - 100 - 16386 - 30639) * .15, 2);
+    expect(cwb(normal) - cwb(actual)).toBeCloseTo(9.75, 2);
+  });
+
+  it('uses the other spouse’s actual CPP deduction in ON479-A family income', () => {
+    const a = { ...person(), income: { employment: 35000 } };
+    const b = { ...person(), income: { employment: 29000 },
+      deductions: { numChildrenUnder7: 1, childCareExpenses: 8000 } };
+    const input = { year: 2025, province: 'ON', household: { maritalStatus: 'married', savingsBudget: 0 }, spouse: b };
+    const normal = calculate({ ...input, taxpayer: a });
+    const actual = calculate({ ...input, taxpayer: { ...a, payrollSlips: {
+      cpp: 0, cpp2: 0, pensionableEarnings: 0,
+    } } });
+    const care = (r: typeof actual) => [...r.taxpayer.refundableCreditsAndBenefitsApplied, ...r.spouse!.refundableCreditsAndBenefitsApplied]
+      .filter(x => /CARE/.test(x.name)).reduce((sum, x) => sum + x.amount, 0);
+    // Income before childcare: $63,430 estimated, $63,745 reconciled.
+    expect(care(normal)).toBe(8000 * .49);
+    expect(care(actual)).toBe(8000 * .47);
+  });
+
   it('keeps salary-based CPP when either box is missing and still reconciles EI', () => {
     for (const partial of [{ cpp2: 266 }, { cpp: 4530.45 }]) {
       expect(reconcileEmploymentPayroll(cfg, 'ON', 40, 80000, { ...partial, ei: 1223.07 })).toMatchObject({

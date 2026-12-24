@@ -1,3 +1,4 @@
+import { caregiverBases, medicalBase, medicalSupplement, federalTopUp } from "@/lib/tax/familyCredits";
 import { taxFromBrackets } from '@/lib/tax/brackets';
 import { DEFAULT_YEAR, getConfig, getProvince, type ProvinceCode } from '@/lib/tax/config';
 import { reconcileEmploymentPayroll } from '@/lib/tax/payrollReturn';
@@ -15,7 +16,7 @@ import type {
 import type { RuleItem, UserContext } from '@/lib/rules/types';
 import { RULE_ITEMS } from '@/lib/rules/catalog';
 import { PROVINCIAL_PLACEHOLDER, runRules } from '@/lib/rules/engine';
-import { estimateChildrenCount, estimateNetIncome, normalizeKey } from '@/lib/rules/implemented';
+import { estimateChildrenCount, estimateNetIncome, estimateAdjustedFamilyNetIncome, normalizeKey, allowableDonations } from '@/lib/rules/implemented';
 
 export const EXCEL_PATH = 'ontario_federal_tax_credits_2025.xlsx';
 
@@ -27,6 +28,9 @@ export type CalculationOverrides = {
   spouseCwbDetails?: UserContext["spouseCwbDetails"];
   spouseCwbNetIncome?: number;
   cwbHouseholdDependant?: boolean;
+  householdChildren?: UserContext['householdChildren'];
+  spouseAge?: number;
+  spouseChildCareDeduction?: number;
   acwbBasicAllocated?: number;
   /** Household housing costs (given to the spouse who claims household benefits). */
   housing?: UserContext['housing'];
@@ -106,6 +110,9 @@ export function buildContext(
     spouseCwbDetails: overrides?.spouseCwbDetails,
     spouseCwbNetIncome: overrides?.spouseCwbNetIncome,
     cwbHouseholdDependant: overrides?.cwbHouseholdDependant,
+    householdChildren: overrides?.householdChildren,
+    spouseAge: overrides?.spouseAge,
+    spouseChildCareDeduction: overrides?.spouseChildCareDeduction,
     housing: overrides?.housing,
     income: person.income,
     deductions: {
@@ -176,6 +183,27 @@ export function calculateTaxFromItems(
     `EI premiums $${payroll.ei} × ${formatPct(fedRate)} (${eiSource}).`);
   for (const extra of overrides?.extraCredits?.federal ?? []) federalCredits.push(extra);
 
+  const medical = medicalBase(ctx, netIncome);
+  const caregivers = caregiverBases(ctx, netIncome);
+  const medCredit = round2(medical * fedRate);
+  pushCredit(federalCredits, 'Medical expenses', 'Line 33200', medCredit);
+  annotate(explanation, 'eligible medical expenses', 'Federal', medCredit, `Eligible expense base after the lesser of 3% of net income and annual threshold: $${medical} × ${formatPct(fedRate)}.`);
+  pushCredit(federalCredits, 'Amount for eligible infirm adult dependant', 'Line 30400', caregivers.eligibleBase * fedRate);
+  pushCredit(federalCredits, 'Canada caregiver amount for eligible adult dependant', 'Line 30425', caregivers.eligibleSupplement * fedRate);
+  pushCredit(federalCredits, 'Canada caregiver amount for other infirm adult dependants', 'Line 30450', caregivers.adult * fedRate);
+  pushCredit(federalCredits, 'Canada caregiver amount for infirm children under 18', 'Line 30500', caregivers.child * fedRate);
+  for (const line of ['30400', '30425', '30450', '30500']) {
+    const amount = round2(sum(federalCredits.filter(c => c.lineForm === 'Line ' + line).map(c => c.amount)));
+    if (amount > 0) for (const row of explanation.filter(r => r.jurisdiction === 'Federal' && r.lineForm?.includes(line))) {
+      row.applied = true; row.amountApplied = amount; row.reason = 'Schedule 5 calculation for eligible dependant/spouse, multiplied by the federal credit rate.';
+    }
+  }
+  // Federal Worksheet, line 34990: exclude higher-rate donations and dividend credit.
+  const donationsCredit = federalCredits.find(c => /donations and gifts/i.test(c.name))?.amount ?? 0;
+  const first200 = Math.min(200, allowableDonations(ctx)) * fedRate;
+  const line33800 = sum(federalCredits.map(c => c.amount)) - donationsCredit;
+  const topUp = federalTopUp(cfg.year, line33800 + first200, round2((cfg.federal.brackets[0].upTo ?? 0) * fedRate));
+  pushCredit(federalCredits, 'Federal top-up tax credit', 'Line 34990', topUp);
   const federalDtc = round2(grossedUpDividends * cfg.federal.dividendTaxCredit.eligibleRate);
   pushCredit(federalCredits, 'Federal dividend tax credit (eligible dividends)', 'Line 40425', federalDtc);
   annotate(explanation, 'federal dividend tax credit', 'Federal', federalDtc,
@@ -189,7 +217,7 @@ export function calculateTaxFromItems(
 
   // --- Provincial ----------------------------------------------------------------------------
   const childCareDeduction = deductionsApplied.find((d) => /child care/i.test(d.name))?.amount ?? 0;
-  const afni = round2(estimateNetIncome(ctx) + (maritalStatus === 'single' ? 0 : Math.max(0, spouseNetIncome)));
+  const afni = round2(estimateAdjustedFamilyNetIncome(ctx));
   const provincial = computeProvincial({
     ctx,
     prov,
@@ -200,12 +228,15 @@ export function calculateTaxFromItems(
     grossedUpDividends,
     childCareDeduction,
     extraCredits: overrides?.extraCredits?.provincial ?? [],
-    taxReductionDependants: overrides?.taxReductionDependants ?? estimateChildrenCount(ctx),
+    taxReductionDependants: overrides?.taxReductionDependants ?? (estimateChildrenCount(ctx) + (ctx.deductions.numChildrenDTC18Plus ?? 0)),
   });
   annotateProvincialRows(explanation, ctx.province, prov.name, provincial.annotations);
 
   // --- Totals --------------------------------------------------------------------------------
   const refundableApplied = [...engine.refundableCreditsAndBenefitsApplied, ...provincial.refundable];
+  const supplement = medicalSupplement(ctx, medical, afni);
+  if (supplement > 0) refundableApplied.push({name: 'Refundable medical expense supplement', amount: supplement, lineForm: 'Line 45200', jurisdiction: 'Federal'});
+  annotate(explanation, 'refundable medical expense supplement', 'Federal', supplement, `Federal Worksheet: eligible medical base $${medical}, 25% subject to maximum, reduced by 5% of AFNI above the annual threshold; AFNI $${afni}.`);
   pushCredit(refundableApplied, 'CPP overpayment', 'Line 44800', payroll.cppOverpayment);
   pushCredit(refundableApplied, 'EI premium overpayment', 'Line 45000', payroll.eiOverpayment);
   const benefitsApplied = [...engine.benefitsPaidSeparately, ...provincial.benefits];

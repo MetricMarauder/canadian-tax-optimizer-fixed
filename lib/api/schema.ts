@@ -35,12 +35,26 @@ const PersonDeductionsSchema = z.object({
   numChildrenUnder7: z.number().int().min(0).default(0),
   numChildren7to16: z.number().int().min(0).default(0),
   numChildrenDTCEligible: z.number().int().min(0).default(0),
+  numChildrenAge6: z.number().int().min(0).optional(),
+  numChildrenAge17: z.number().int().min(0).optional(),
+  numChildrenDTCUnder6: z.number().int().min(0).optional(),
+  numChildrenDTC18Plus: z.number().int().min(0).optional(),
+  childCareAdditionalEarnedIncome: z.number().min(0).optional(),
+  childCareVerifiedDeduction: z.number().min(0).optional(),
 });
 
 const PersonCreditsSchema = z.object({
   hasDisabilityDTC: z.boolean().default(false),
   donations: z.number().min(0).default(0),
   tuitionFees: z.number().min(0).default(0),
+  medicalExpenses: z.number().min(0).optional(),
+  medicalOtherDependants: z.array(z.object({netIncome: z.number().min(0), expenses: z.number().min(0)})).optional(),
+  medicalSupplementEligible: z.boolean().optional(),
+  medicalSupplementAdditionalEarnings: z.number().min(0).optional(),
+  caregiverAdultNetIncomes: z.array(z.number().min(0)).optional(),
+  caregiverInfirmChildren: z.number().int().min(0).optional(),
+  caregiverSpouse: z.boolean().optional(),
+  caregiverEligibleAdultNetIncome: z.number().min(0).optional(),
 });
 
 const PersonBenefitsSchema = z.object({
