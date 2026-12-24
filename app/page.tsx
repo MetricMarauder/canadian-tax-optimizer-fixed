@@ -22,7 +22,7 @@ import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/l
 // ---------------------------------------------------------------------------------------------
 
 function toNumber(v: string): number {
-  const cleaned = v.replace(/[$,\s]/g, '');
+  const cleaned = (v ?? '').replace(/[$,\s]/g, '');
   if (cleaned === '') return 0;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : 0;
@@ -176,6 +176,20 @@ type PersonForm = {
   numChildrenUnder7: string;
   numChildren7to16: string;
   numChildrenDTCEligible: string;
+  numChildrenAge6: string;
+  numChildrenAge17: string;
+  numChildrenDTCUnder6: string;
+  numChildrenDTC18Plus: string;
+  childCareAdditionalEarnedIncome: string;
+  childCareVerifiedDeduction: string;
+  medicalExpenses: string;
+  medicalOtherDependants: string;
+  medicalSupplementEligible: boolean;
+  medicalSupplementAdditionalEarnings: string;
+  caregiverInfirmChildren: string;
+  caregiverAdultNetIncomes: string;
+  caregiverSpouse: boolean;
+  caregiverEligibleAdultNetIncome: string;
 
   donations: string;
   tuitionFees: string;
@@ -221,6 +235,20 @@ const emptyPerson = (): PersonForm => ({
   numChildrenUnder7: '',
   numChildren7to16: '',
   numChildrenDTCEligible: '',
+  numChildrenAge6: '',
+  numChildrenAge17: '',
+  numChildrenDTCUnder6: '',
+  numChildrenDTC18Plus: '',
+  childCareAdditionalEarnedIncome: '',
+  childCareVerifiedDeduction: '',
+  medicalExpenses: '',
+  medicalOtherDependants: '',
+  medicalSupplementEligible: false,
+  medicalSupplementAdditionalEarnings: '',
+  caregiverInfirmChildren: '',
+  caregiverAdultNetIncomes: '',
+  caregiverSpouse: false,
+  caregiverEligibleAdultNetIncome: '',
   donations: '',
   tuitionFees: '',
   hasDisabilityDTC: false,
@@ -259,11 +287,29 @@ function personToInput(p: PersonForm, province: ProvinceCode) {
       numChildrenUnder7: toNumber(p.numChildrenUnder7),
       numChildren7to16: toNumber(p.numChildren7to16),
       numChildrenDTCEligible: toNumber(p.numChildrenDTCEligible),
+      numChildrenAge6: toNumber(p.numChildrenAge6),
+      numChildrenAge17: toNumber(p.numChildrenAge17),
+      numChildrenDTCUnder6: toNumber(p.numChildrenDTCUnder6),
+      numChildrenDTC18Plus: toNumber(p.numChildrenDTC18Plus),
+      childCareAdditionalEarnedIncome: toNumber(p.childCareAdditionalEarnedIncome),
+      childCareVerifiedDeduction: p.childCareVerifiedDeduction?.trim() ? toNumber(p.childCareVerifiedDeduction) : undefined,
     },
     credits: {
       hasDisabilityDTC: p.hasDisabilityDTC,
       donations: toNumber(p.donations),
       tuitionFees: toNumber(p.tuitionFees),
+      medicalExpenses: toNumber(p.medicalExpenses),
+      medicalOtherDependants: (p.medicalOtherDependants ?? '').split(';').filter(v => v.trim()).map(v => {
+        const [netIncome, expenses] = v.split(':');
+        if (expenses === undefined || !netIncome.trim() || !expenses.trim() || !Number.isFinite(Number(netIncome)) || !Number.isFinite(Number(expenses))) return {netIncome: NaN, expenses: NaN};
+        return {netIncome: Number(netIncome), expenses: Number(expenses)};
+      }),
+      medicalSupplementEligible: p.medicalSupplementEligible ?? false,
+      medicalSupplementAdditionalEarnings: toNumber(p.medicalSupplementAdditionalEarnings),
+      caregiverInfirmChildren: toNumber(p.caregiverInfirmChildren),
+      caregiverAdultNetIncomes: (p.caregiverAdultNetIncomes ?? '').split(';').filter(v => v.trim()).map(v => Number(v)),
+      caregiverSpouse: p.caregiverSpouse ?? false,
+      caregiverEligibleAdultNetIncome: p.caregiverEligibleAdultNetIncome?.trim() ? toNumber(p.caregiverEligibleAdultNetIncome) : undefined,
     },
     benefits: {
       cwbEligible: p.cwbEligible,
@@ -346,17 +392,60 @@ function PersonFields({
       </Group>
 
       <Group title="Children">
-        <Field label="Children under 7">
+        <Field label="Children under 7 (excluding DTC children)">
           <CountInput value={person.numChildrenUnder7} onChange={text('numChildrenUnder7')} />
         </Field>
-        <Field label="Children aged 7 to 16">
+        <Field label="Children aged 7 to 16 (excluding DTC children)">
           <CountInput value={person.numChildren7to16} onChange={text('numChildren7to16')} />
         </Field>
         <Field label="Children with the disability tax credit">
           <CountInput value={person.numChildrenDTCEligible} onChange={text('numChildrenDTCEligible')} />
         </Field>
-        <Field label="Child care expenses" hint="Daycare, camps, babysitting">
+        <Field label="Of children under 7, how many are age 6?" hint="For the CCB age band">
+          <CountInput value={person.numChildrenAge6 ?? ''} onChange={text('numChildrenAge6')} />
+        </Field>
+        <Field label="Additional children age 17 (excluding DTC children)">
+          <CountInput value={person.numChildrenAge17 ?? ''} onChange={text('numChildrenAge17')} />
+        </Field>
+        <Field label="Of DTC children, how many are under 6?">
+          <CountInput value={person.numChildrenDTCUnder6 ?? ''} onChange={text('numChildrenDTCUnder6')} />
+        </Field>
+        <Field label="Of DTC dependants, how many are age 18 or older?">
+          <CountInput value={person.numChildrenDTC18Plus ?? ''} onChange={text('numChildrenDTC18Plus')} />
+        </Field>
+        <Field label="Child care expenses" hint="Eligible costs after any reimbursements and camp/boarding weekly limits">
           <MoneyInput value={person.childCareExpenses} onChange={text('childCareExpenses')} />
+        </Field>
+      </Group>
+
+      <Group title="Special child care calculations">
+        <Field label="Other T778 earned income" hint="Eligible non-employment earned income already entered in Other income">
+          <MoneyInput value={person.childCareAdditionalEarnedIncome ?? ''} onChange={text('childCareAdditionalEarnedIncome')} />
+        </Field>
+        <Field label="Verified T778 deduction (optional)" hint="For special Part C/D cases or split claims only: completed line 21400 for this person. Enter each spouse's own eligible expenses and verified deduction; blank uses standard calculation.">
+          <MoneyInput value={person.childCareVerifiedDeduction ?? ''} onChange={text('childCareVerifiedDeduction')} />
+        </Field>
+      </Group>
+      <Group title="Medical and caregiver credits">
+        <Field label="Eligible medical expenses" hint="Unreimbursed family expenses (self, spouse and children under 18) claimed on this return only">
+          <MoneyInput value={person.medicalExpenses ?? ''} onChange={text('medicalExpenses')} />
+        </Field>
+        <Field label="Other medical dependants" hint="Each dependant's net income:eligible unreimbursed expenses, separated by semicolons. Example: 12000:4000">
+          <input className={inputClass} value={person.medicalOtherDependants ?? ''} onChange={e => text('medicalOtherDependants')(e.target.value)} />
+        </Field>
+        <Toggle label="Eligible for refundable medical expense supplement" hint="Full-year Canadian resident; income and age tests applied automatically." checked={person.medicalSupplementEligible ?? false} onChange={bool('medicalSupplementEligible')} />
+        <Field label="Other eligible medical supplement earnings" hint="Already entered in Other income">
+          <MoneyInput value={person.medicalSupplementAdditionalEarnings ?? ''} onChange={text('medicalSupplementAdditionalEarnings')} />
+        </Field>
+        <Field label="Eligible infirm children under 18 (caregiver credit)" hint="Claim each child only once, if CRA caregiver conditions are met">
+          <CountInput value={person.caregiverInfirmChildren ?? ''} onChange={text('caregiverInfirmChildren')} />
+        </Field>
+        <Field label="Other eligible infirm adult dependants' net incomes" hint="Separate amounts with semicolons. Exclude spouse and eligible dependant claimed separately; no duplicate claims.">
+          <input className={inputClass} value={person.caregiverAdultNetIncomes ?? ''} onChange={e => text('caregiverAdultNetIncomes')(e.target.value)} />
+        </Field>
+        <Toggle label="Support an eligible infirm spouse" hint="Schedule 5 caregiver eligibility, distinct from DTC approval." checked={person.caregiverSpouse ?? false} onChange={bool('caregiverSpouse')} />
+        <Field label="Eligible infirm adult dependant's net income (single filer)" hint="Only if eligible for line 30400; leave blank otherwise. Enter 0 if no income.">
+          <MoneyInput value={person.caregiverEligibleAdultNetIncome ?? ''} onChange={text('caregiverEligibleAdultNetIncome')} />
         </Field>
       </Group>
 

@@ -1,3 +1,5 @@
+import { caregiverBases, medicalBase } from "@/lib/tax/familyCredits";
+import { allowableDonations, estimateChildrenCount } from "@/lib/rules/implemented";
 import type { AppliedItem } from '@/lib/api/types';
 import type { UserContext } from '@/lib/rules/types';
 import type { BenefitConfig, ProvinceConfig, TaxYearConfig } from '@/lib/tax/config';
@@ -116,8 +118,16 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
       `${name} disability amount base $${round2(base)} × ${formatPct(rate)}.`);
   }
 
+  if (ctx.province === 'ON') {
+    const base = medicalBase(ctx, input.netIncome, true);
+    push('Ontario medical expenses', base * rate, 'ON428 line 58769', 'medical expenses', `Medical expenses after income threshold: $${base} × ${formatPct(rate)}.`);
+    const cb = caregiverBases(ctx, input.netIncome);
+    push('Ontario amount for eligible infirm adult dependant', cb.onEligible * rate, 'ON428 line 58160', 'amount for an eligible dependant');
+    const caregiver = cb.ontario;
+    push('Ontario caregiver amount', caregiver * rate, 'ON428 line 58185', 'ontario caregiver amount', `Worksheet ON428: $${caregiver} × ${formatPct(rate)}.`);
+  }
   // Donations.
-  const donations = Math.max(0, ctx.credits.donations);
+  const donations = allowableDonations(ctx);
   if (donations > 0) {
     const d = prov.donationCredit;
     const first = Math.min(200, donations);
@@ -146,9 +156,11 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
   // --- Tax ----------------------------------------------------------------------------------
   const taxBeforeCredits = taxFromBrackets(taxableIncome, prov.brackets);
   const nonRefundableCreditsTotal = round2(credits.reduce((a, c) => a + c.amount, 0));
-  const basicTax = Math.max(0, round2(taxBeforeCredits - nonRefundableCreditsTotal));
+  // ON428 lines 63–71: surtax precedes the dividend tax credit.
+  const ontario = ctx.province === 'ON';
+  const basicTax = Math.max(0, round2(taxBeforeCredits - nonRefundableCreditsTotal + (ontario ? dividendTaxCredit : 0)));
   const surtax = provincialSurtax(prov, basicTax);
-  const taxBeforeReduction = round2(basicTax + surtax);
+  const taxBeforeReduction = round2(Math.max(0, basicTax + surtax - (ontario ? dividendTaxCredit : 0)));
 
   let taxReduction = 0;
   const tr = prov.taxReduction;
@@ -174,7 +186,7 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
     const l = prov.lift;
     const maxLift = Math.min(l.max, Math.max(0, ctx.income.employment) * l.employmentRate);
     const excess = Math.max(
-      Math.max(0, input.netIncome - l.individualThreshold),
+      Math.max(0, input.netIncome + (ctx.benefits.cwbDetails?.uccbRdspRepayments ?? 0) - (ctx.benefits.cwbDetails?.uccbRdspIncome ?? 0) - l.individualThreshold),
       isFamily ? Math.max(0, input.afni - l.familyThreshold) : 0
     );
     lift = round2(Math.min(Math.max(0, maxLift - excess * l.rate), Math.max(0, taxBeforeReduction - taxReduction)));
@@ -194,6 +206,7 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
   const env: BenefitEnv = {
     ctx,
     afni: input.afni,
+    netIncome: input.netIncome,
     kids,
     isFamily,
     familyEmployment: Math.max(0, ctx.income.employment) + Math.max(0, ctx.spouseEmploymentIncome ?? 0),
@@ -206,7 +219,7 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
     const calc = BENEFIT_CALCULATORS[b.id];
     if (!calc) continue;
     const catalogKey = CATALOG_KEYS[b.id];
-    const skipReason = !ctx.benefits.includeBenefitsEstimates
+    const skipReason = !ctx.benefits.includeBenefitsEstimates && !b.onReturn
       ? 'Benefit estimates disabled.'
       : b.onReturn && !b.household
         ? ctx.benefits.claimCareCredit === false
@@ -221,7 +234,15 @@ export function computeProvincial(input: ProvincialInputs): ProvincialResult {
     }
     const amount = round2(Math.max(0, calc(b, env)));
     if (amount > 0) (b.onReturn ? refundable : benefits).push({ name: b.name, amount, jurisdiction: name });
-    if (catalogKey) annotations.push({ key: catalogKey, amount, reason: `${b.name} estimate.` });
+    if (catalogKey) {
+      let reason = `${b.name} estimate.`;
+      if (b.id === 'on_care') {
+        const income = round2(env.netIncome + (env.isFamily ? ctx.spouseNetIncome : 0) + env.childCareDeduction + (ctx.spouseChildCareDeduction ?? 0));
+        const row = (b.table as {max:number|null;rate:number}[]).find(r => r.max === null || income <= r.max);
+        reason = `ON479-A lines 1–5: net income plus childcare deduction = $${income}; line 6 $${env.childCareDeduction} × line 7 ${formatPct(row?.rate ?? 0)} = $${amount} (line 8).`;
+      }
+      annotations.push({ key: catalogKey, amount, reason });
+    }
   }
 
   if (isQuebec && prov.quebec) {
@@ -280,7 +301,7 @@ export function provincialSpouseAmountBase(
 }
 
 function childrenCount(ctx: UserContext): number {
-  return Math.max(0, ctx.deductions.numChildrenUnder7 + ctx.deductions.numChildren7to16 + ctx.deductions.numChildrenDTCEligible);
+  return estimateChildrenCount(ctx);
 }
 
 /** Benefit ids that correspond to rows in the (Ontario) Excel catalog. */
@@ -297,6 +318,7 @@ const CATALOG_KEYS: Record<string, string> = {
 type BenefitEnv = {
   ctx: UserContext;
   afni: number;
+  netIncome: number;
   kids: number;
   isFamily: boolean;
   familyEmployment: number;
@@ -322,7 +344,10 @@ const tieredSum = (amounts: number[], kids: number) => {
 const BENEFIT_CALCULATORS: Record<string, BenefitCalculator> = {
   on_care: (b, env) => {
     if (env.childCareDeduction <= 0) return 0;
-    const row = (b.table as { max: number | null; rate: number }[]).find((r) => r.max === null || env.afni <= r.max);
+    // ON479-A lines 1–5: use net income before childcare deduction, not CCB AFNI.
+    const familyAdjusted = (env.isFamily ? env.ctx.spouseNetIncome : 0) + env.childCareDeduction
+      + (env.ctx.spouseChildCareDeduction ?? 0) + env.netIncome;
+    const row = (b.table as { max: number | null; rate: number }[]).find((r) => r.max === null || familyAdjusted <= r.max);
     return env.childCareDeduction * (row?.rate ?? 0);
   },
   on_ostc: (b, env) => {
@@ -380,8 +405,10 @@ const BENEFIT_CALCULATORS: Record<string, BenefitCalculator> = {
     const occupancy = Math.max(0, env.housing.rentPaid) * b.rentShare + Math.max(0, env.housing.propertyTaxPaid);
     if (occupancy <= 0) return 0;
     const energy = Math.min(occupancy, b.energyMax);
-    const property = Math.min(occupancy, Math.min(occupancy * b.propertyRate, b.propertyCap) + b.propertyAddOn);
-    const threshold = !env.isFamily && env.kids === 0 ? b.singleThreshold : b.familyThreshold;
+    const senior = env.ctx.age >= 64 || (env.isFamily && (env.ctx.spouseAge ?? 0) >= 64);
+    const property = Math.min(occupancy, Math.min(occupancy * b.propertyRate, senior ? b.seniorPropertyCap : b.propertyCap) + (senior ? b.seniorPropertyAddOn : b.propertyAddOn));
+    const single = !env.isFamily && env.kids === 0;
+    const threshold = senior ? (single ? b.seniorSingleThreshold : b.seniorFamilyThreshold) : (single ? b.singleThreshold : b.familyThreshold);
     return reduce(energy + property, env.afni, threshold, b.rate);
   },
   on_noec: (b, env) => {
@@ -443,3 +470,4 @@ function quebecFamilyAllowance(prov: ProvinceConfig, env: BenefitEnv): number {
   const threshold = env.isFamily ? f.coupleThreshold : f.singleParentThreshold;
   return Math.max(min, max - Math.max(0, env.afni - threshold) * f.rate);
 }
+

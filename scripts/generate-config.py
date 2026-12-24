@@ -122,10 +122,10 @@ def config_2025():
         "cwb": cwb(1633, 2813, 26855, 30639, 843, 37740, 49389, 16386),
         "gstHst": {
             "_note": "Canada Groceries and Essentials Benefit (formerly GST/HST credit) for July 2026–June 2027, "
-                     "based on the 2025 return: 2026-indexed amounts × 1.25. Phase-out threshold/rate not enhanced.",
-            "baseAdult": 356, "baseSpouse": 356, "baseSingleParentFirstChild": 356, "perChild": 188,
-            "singleAdditionalBase": 11564, "singleAdditionalMax": 187, "singleAdditionalRate": 0.02,
-            "enhancementFactor": 1.25, "reductionBase": 46432, "reductionRate": 0.05,
+                     "based on the 2025 return: published CRA payment chart amounts.",
+            "baseAdult": 445, "baseSpouse": 445, "baseSingleParentFirstChild": 445, "perChild": 234,
+            "singleAdditionalBase": 11564, "singleAdditionalMax": 234, "singleAdditionalRate": 0.02,
+            "enhancementFactor": 1, "reductionBase": 46432, "reductionRate": 0.05,
         },
         "ccb": {
             "_note": "Canada child benefit, July 2026–June 2027 (based on 2025 AFNI).",
@@ -149,7 +149,7 @@ def config_2025():
         # Ontario energy and property tax credit (OTB), July 2026–June 2027, non-senior calculation sheets.
         {"id": "on_oeptc", "name": "Ontario energy and property tax credit (OTB)", "rentShare": 0.20,
          "energyMax": 290, "propertyRate": 0.10, "propertyCap": 944, "propertyAddOn": 73,
-         "singleThreshold": 29047, "familyThreshold": 36309, "rate": 0.02},
+         "singleThreshold": 29047, "familyThreshold": 36309, "seniorPropertyCap": 581, "seniorPropertyAddOn": 617, "seniorSingleThreshold": 36309, "seniorFamilyThreshold": 43571, "rate": 0.02},
         # Northern Ontario energy credit (OTB), July 2026–June 2027.
         {"id": "on_noec", "name": "Northern Ontario energy credit (OTB)", "singleMax": 189, "familyMax": 290,
          "singleThreshold": 50833, "familyThreshold": 65356, "rate": 0.01},
@@ -158,8 +158,7 @@ def config_2025():
     on["lift"] = {"max": 875, "employmentRate": 0.0505, "individualThreshold": 32500, "familyThreshold": 65000,
                   "rate": 0.05}
     on["notes"] = [
-        "OEPTC uses the non-senior calculation; the senior version (higher maximum, age 64+) is not modelled.",
-        "OEPTC single-person threshold is assumed equal to the OSTC single threshold ($29,047).",
+        "OEPTC includes senior and non-senior rent/property tax calculations. Student residences, long-term care, reserves, shared custody and senior homeowner grant adjustment are not modeled.",
     ]
     provinces["ON"] = on
 
@@ -401,8 +400,8 @@ def config_2026():
     c["benefits"]["cwb"]["_note"] = "2026 CWB amounts are estimates (2025 × 1.02)."
     c["benefits"]["gstHst"].update({
         "_note": "CGEB for July 2027–June 2028 " + est,
-        "baseAdult": 363, "baseSpouse": 363, "baseSingleParentFirstChild": 363, "perChild": 192,
-        "singleAdditionalBase": 11795, "singleAdditionalMax": 191, "reductionBase": 47361,
+        "baseAdult": 454, "baseSpouse": 454, "baseSingleParentFirstChild": 454, "perChild": 239,
+        "singleAdditionalBase": 11795, "singleAdditionalMax": 239, "reductionBase": 47361,
     })
     c["benefits"]["ccb"].update({
         "_note": "CCB for July 2027–June 2028 " + est,
@@ -421,7 +420,8 @@ def config_2026():
     on["benefits"][1].update({"perPerson": 385, "singleThreshold": 29599, "familyThreshold": 36999})
     on["benefits"][2].update({"perChild": 1793, "threshold": 27375})
     on["benefits"][3].update({"energyMax": 296, "propertyCap": 962, "propertyAddOn": 74,
-                              "singleThreshold": 29599, "familyThreshold": 36999})
+                              "singleThreshold": 29599, "familyThreshold": 36999, "seniorPropertyCap": 592, "seniorPropertyAddOn": 629,
+                              "seniorSingleThreshold": 36999, "seniorFamilyThreshold": 44399})
     on["benefits"][4].update({"singleMax": 193, "familyMax": 296, "singleThreshold": 51799, "familyThreshold": 66598})
     on["notes"] = on["notes"] + ["OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 " + est,
                                  "CARE table assumed unchanged for 2026."]

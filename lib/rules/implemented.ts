@@ -53,6 +53,11 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       ctx.deductions.numChildren7to16 * caps.age7to16 +
       ctx.deductions.numChildrenDTCEligible * caps.dtcEligible;
     const claimed = Math.max(0, ctx.deductions.childCareExpenses);
+    const verified = ctx.deductions.childCareVerifiedDeduction;
+    if (verified !== undefined) {
+      const amount = round2(Math.min(claimed, Math.max(0, verified), ctx.maritalStatus === "single" ? capTotal : Infinity));
+      return applied(amount, 'Verified T778 line 21400 deduction (special Part C/D calculation supplied by user).', 'No verified T778 deduction.', 'A', 'deduction');
+    }
     if (claimed <= 0) {
       return applied(0, '', 'No child care expenses entered.', 'A', 'deduction');
     }
@@ -60,7 +65,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       return applied(0, '', 'Child care expenses entered, but no eligible children (enter child counts).', 'A', 'deduction');
     }
     // Line 21400 is also limited to 2/3 of the claimant's earned income.
-    const earnedIncomeCap = round2(Math.max(0, ctx.income.employment) * ctx.config.deductions.childCareEarnedIncomeFraction);
+    const earnedIncomeCap = round2(Math.max(0, ctx.income.employment + Math.min(ctx.income.other, ctx.deductions.childCareAdditionalEarnedIncome ?? 0)) * ctx.config.deductions.childCareEarnedIncomeFraction);
     const allowed = round2(Math.min(claimed, capTotal, earnedIncomeCap));
     const limitedBy =
       allowed === claimed ? '' : allowed === earnedIncomeCap ? ` (limited to 2/3 of earned income, $${earnedIncomeCap})` : ` (capped at $${capTotal} based on child counts)`;
@@ -115,7 +120,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       return { applied: false, amount: 0, reason: 'No donations entered.', prong: 'B', kind: 'nonRefundableCredit' };
     }
     const fedCredit = computeFederalDonationCredit(ctx);
-    return { applied: true, amount: fedCredit, reason: `Federal donations credit $${fedCredit}.`, prong: 'B', kind: 'nonRefundableCredit' };
+    return { applied: true, amount: fedCredit, reason: `Schedule 9: ordinary gifts $${donations}, allowed $${allowableDonations(ctx)} (75% of net income limit); federal credit $${fedCredit}. Excess may carry forward subject to CRA rules.`, prong: 'B', kind: 'nonRefundableCredit' };
   },
   'tuition amount': (ctx) => {
     const tuition = Math.max(0, ctx.credits.tuitionFees);
@@ -231,13 +236,9 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       base += children * cfg.perChild;
     }
 
-    // Additional credit: only for single individuals (no spouse). We approximate single with no children.
-    let additional = 0;
-    if (!isFamily) {
-      const excess = Math.max(0, ani - cfg.singleAdditionalBase);
-      additional = Math.min(cfg.singleAdditionalMax, excess * cfg.singleAdditionalRate);
-      // CRA sheet note: single parents enter full $184 as “additional”; we already add baseSingleParentFirstChild, so keep this as computed.
-    }
+    // Single parents receive the full supplement; the 2% phase-in is for singles without children.
+    const additional = isFamily ? 0 : children > 0 ? cfg.singleAdditionalMax :
+      Math.min(cfg.singleAdditionalMax, Math.max(0, ani - cfg.singleAdditionalBase) * cfg.singleAdditionalRate);
 
     const subtotal = (base + additional) * (cfg.enhancementFactor ?? 1);
     const reduction = Math.max(0, (ani - cfg.reductionBase) * cfg.reductionRate);
@@ -245,7 +246,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
 
     return applied(
       round2(annual),
-      `Canada Groceries and Essentials Benefit (formerly GST/HST credit) estimate for July 2026–June 2027, based on AFNI $${round2(ani)}.`,
+      `CGEB: base $${round2(base)} + supplement $${round2(additional)} − income reduction $${round2(reduction)}; AFNI $${round2(ani)}. Payment period July ${ctx.config.year + 1}–June ${ctx.config.year + 2}.`,
       'GST/HST credit not payable at this income / inputs.',
       'C',
       'refundableCreditOrBenefit'
@@ -261,8 +262,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
       return { applied: false, amount: 0, reason: 'Household benefits claimed on the spouse return.', prong: 'C', kind: 'refundableCreditOrBenefit' };
     }
     const cfg = ctx.config.benefits.ccb;
-    const under6 = Math.max(0, ctx.deductions.numChildrenUnder7);
-    const older = Math.max(0, ctx.deductions.numChildren7to16 + ctx.deductions.numChildrenDTCEligible);
+    const { under6, older } = ctx.householdChildren ?? benefitChildCounts(ctx.deductions);
     const kids = under6 + older;
     if (kids <= 0) {
       return { applied: false, amount: 0, reason: 'No children entered.', prong: 'C', kind: 'refundableCreditOrBenefit' };
@@ -275,7 +275,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const annual = Math.max(0, max - tier1 - tier2);
     return applied(
       round2(annual),
-      `CCB estimate: max $${round2(max)} for ${kids} child(ren) less reduction on AFNI $${round2(afni)} (children under 7 are treated as under 6).`,
+      `CCB estimate: max $${round2(max)} for ${kids} child(ren) less reduction on AFNI $${round2(afni)} (annual estimate; age changes, custody and monthly eligibility are not modeled).`,
       'CCB fully reduced at this income.',
       'C',
       'refundableCreditOrBenefit'
@@ -312,8 +312,12 @@ export function estimateTaxableIncome(ctx: UserContext): number {
 }
 
 /** Federal donation credit. The provincial part is computed in lib/tax/provincial.ts. */
+/** Schedule 9 lines 5–10: ordinary receipted gifts only. Special capital and cultural gifts are not modeled. */
+export function allowableDonations(ctx: UserContext): number {
+  return round2(Math.min(Math.max(0, ctx.credits.donations), 0.75 * estimateNetIncome(ctx)));
+}
 export function computeFederalDonationCredit(ctx: UserContext): number {
-  const donations = Math.max(0, ctx.credits.donations);
+  const donations = allowableDonations(ctx);
   const first = Math.min(200, donations);
   const rest = Math.max(0, donations - 200);
 
@@ -328,12 +332,22 @@ export function computeFederalDonationCredit(ctx: UserContext): number {
 export function estimateAdjustedFamilyNetIncome(ctx: UserContext): number {
   const self = estimateNetIncome(ctx);
   const spouse = ctx.maritalStatus === 'single' ? 0 : Math.max(0, ctx.spouseNetIncome);
-  return self + spouse;
+  const own = ctx.benefits.cwbDetails;
+  const partner = ctx.spouseCwbDetails;
+  return Math.max(0, self + (own?.uccbRdspRepayments ?? 0) - (own?.uccbRdspIncome ?? 0)) +
+    (ctx.maritalStatus === 'single' ? 0 : Math.max(0, spouse + (partner?.uccbRdspRepayments ?? 0) - (partner?.uccbRdspIncome ?? 0)));
 }
 
+export function benefitChildCounts(d: import('@/lib/api/types').PersonDeductions) {
+  const six = Math.min(d.numChildrenUnder7, d.numChildrenAge6 ?? 0);
+  const dtcEligible = Math.max(0, d.numChildrenDTCEligible - (d.numChildrenDTC18Plus ?? 0));
+  const dtcUnder6 = Math.min(dtcEligible, d.numChildrenDTCUnder6 ?? 0);
+  return { under6: Math.max(0, d.numChildrenUnder7 - six + dtcUnder6),
+    older: Math.max(0, d.numChildren7to16 + six + (d.numChildrenAge17 ?? 0) + dtcEligible - dtcUnder6) };
+}
 export function estimateChildrenCount(ctx: UserContext): number {
-  // Proxy for children-under-19 count (for benefit estimation only)
-  return Math.max(0, ctx.deductions.numChildrenUnder7 + ctx.deductions.numChildren7to16 + ctx.deductions.numChildrenDTCEligible);
+  const c = ctx.householdChildren ?? benefitChildCounts(ctx.deductions);
+  return c.under6 + c.older;
 }
 
 function phaseout(max: number, income: number, start: number, end: number): number {

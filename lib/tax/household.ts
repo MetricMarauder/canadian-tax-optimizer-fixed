@@ -12,7 +12,8 @@ import type { UserContext } from '@/lib/rules/types';
 import type { RuleItem } from '@/lib/rules/types';
 import { RULE_ITEMS } from '@/lib/rules/catalog';
 import { buildContext, calculateTax, calculateTaxFromItems } from '@/lib/tax/calculate';
-import { estimateNetIncome, normalizeKey } from '@/lib/rules/implemented';
+import { familyCreditParameters } from "@/lib/tax/familyCredits";
+import { benefitChildCounts, IMPLEMENTED_RULES, estimateNetIncome, normalizeKey } from '@/lib/rules/implemented';
 
 /**
  * Context passed into the return calculation so you can implement cross-return logic later:
@@ -163,7 +164,8 @@ export function calculateOptimizedHouseholdFromItems(
     donationsClaimant: null,
     // CRA rule: the spouse with the lower net income generally must claim child care expenses
     // (exceptions such as full-time school, incarceration or infirmity are not modelled).
-    childCareClaimant: totalChildCareExpenses > 0 ? lowerNetIncomeSpouse(ctx) : null,
+    childCareClaimant: totalChildCareExpenses > 0 && ctx.taxpayerBase.deductions.childCareVerifiedDeduction === undefined &&
+      ctx.spouseBase.deductions.childCareVerifiedDeduction === undefined ? lowerNetIncomeSpouse(ctx) : null,
     benefitClaimant: initialClaimant(p => p.benefits.includeBenefitsEstimates),
     cwbClaimant: initialClaimant(p => canClaimBasicCwb(p) && p.credits.hasDisabilityDTC && p.benefits.cwbDisabilityEligible) ?? initialClaimant(canClaimBasicCwb),
     personalAmountClaimant: req.household.claimant,
@@ -327,6 +329,7 @@ type SpousalAmount = {
   claimant: Claimant;
   federalCredit: number;
   provincialCredit: number;
+  caregiverCredit?: number;
 };
 
 /**
@@ -344,12 +347,12 @@ function computeSpousalAmount(
   }
   const credits =
     requestedClaimant === 'taxpayer'
-      ? computeSpousalPersonalAmountCredits(ctx, taxpayerNetIncome, spouseNetIncome)
-      : computeSpousalPersonalAmountCredits(ctx, spouseNetIncome, taxpayerNetIncome);
-  if (credits.federal <= 0 && credits.provincial <= 0) {
+      ? computeSpousalPersonalAmountCredits(ctx, taxpayerNetIncome, spouseNetIncome, ctx.taxpayerBase.credits.caregiverSpouse)
+      : computeSpousalPersonalAmountCredits(ctx, spouseNetIncome, taxpayerNetIncome, ctx.spouseBase.credits.caregiverSpouse);
+  if (credits.federal <= 0 && credits.provincial <= 0 && credits.caregiver <= 0) {
     return { claimant: null, federalCredit: 0, provincialCredit: 0 };
   }
-  return { claimant: requestedClaimant, federalCredit: credits.federal, provincialCredit: credits.provincial };
+  return { claimant: requestedClaimant, federalCredit: round2(credits.federal + credits.caregiver), provincialCredit: credits.provincial, caregiverCredit: credits.caregiver };
 }
 
 function spousalExtraCredits(
@@ -360,17 +363,13 @@ function spousalExtraCredits(
   if (amount.claimant !== role) return undefined;
   const from = role === 'taxpayer' ? 'spouse' : 'taxpayer';
   return {
-    federal:
-      amount.federalCredit > 0
-        ? [
-            {
-              name: `${FEDERAL_SPOUSAL_CREDIT_NAME} (based on ${from}'s net income)`,
-              amount: amount.federalCredit,
-              jurisdiction: 'Federal',
-              lineForm: 'Line 30300',
-            },
-          ]
-        : [],
+    federal: [
+      ...(amount.federalCredit > (amount.caregiverCredit ?? 0) ? [{
+        name: `${FEDERAL_SPOUSAL_CREDIT_NAME} (based on ${from}'s net income)`, amount: round2(amount.federalCredit - (amount.caregiverCredit ?? 0)),
+        jurisdiction: 'Federal', lineForm: 'Line 30300',
+      }] : []),
+      ...((amount.caregiverCredit ?? 0) > 0 ? [{name: 'Canada caregiver amount for spouse', amount: amount.caregiverCredit!, jurisdiction: 'Federal', lineForm: 'Line 30425'}] : []),
+    ],
     provincial:
       amount.provincialCredit > 0
         ? [
@@ -387,15 +386,20 @@ function spousalExtraCredits(
 function computeSpousalPersonalAmountCredits(
   ctx: OptimizationContext,
   claimantNetIncome: number,
-  spouseNetIncome: number
-): { federal: number; provincial: number } {
+  spouseNetIncome: number,
+  infirm = false
+): { federal: number; provincial: number; caregiver: number } {
   const claimantFederalBase = federalBasicPersonalAmountBase(ctx.cfg, claimantNetIncome);
   const donorNetIncome = Math.max(0, spouseNetIncome);
-  const federalBase = Math.max(0, claimantFederalBase - donorNetIncome);
+  const caregiver = familyCreditParameters(ctx.year);
+  const federalBase = Math.max(0, claimantFederalBase + (infirm ? caregiver.caregiverChild : 0) - donorNetIncome);
+  const addition = infirm && donorNetIncome >= caregiver.caregiverSpouseMinimum
+    ? Math.max(0, Math.min(caregiver.caregiverAdultMax, caregiver.caregiverAdultThreshold - donorNetIncome) - federalBase) : 0;
   const provincialBase = provincialSpouseAmountBase(ctx.cfg, ctx.prov, claimantNetIncome, donorNetIncome);
 
   return {
     federal: round2(federalBase * ctx.cfg.federal.lowestRate),
+    caregiver: round2(addition * ctx.cfg.federal.lowestRate),
     provincial: round2(provincialBase * ctx.prov.lowestRate),
   };
 }
@@ -619,7 +623,20 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
     }
   }
 
-  if (plan.childCareClaimant) {
+  const verifiedCare = taxpayer.deductions.childCareVerifiedDeduction !== undefined || spouse.deductions.childCareVerifiedDeduction !== undefined;
+  if (verifiedCare) {
+    // Special cases rely on the completed T778 amounts supplied for each filer.
+    taxpayer.deductions.childCareVerifiedDeduction ??= 0;
+    spouse.deductions.childCareVerifiedDeduction ??= 0;
+    const caps = ctx.cfg.deductions.childCareCaps;
+    const a = taxpayer.deductions, b = spouse.deductions;
+    const annual = (a.numChildrenUnder7 + b.numChildrenUnder7) * caps.under7 +
+      (a.numChildren7to16 + b.numChildren7to16) * caps.age7to16 +
+      (a.numChildrenDTCEligible + b.numChildrenDTCEligible) * caps.dtcEligible;
+    if (Math.min(a.childCareExpenses, a.childCareVerifiedDeduction!) + Math.min(b.childCareExpenses, b.childCareVerifiedDeduction!) > annual + 0.005)
+      throw new Error('Combined verified T778 claims exceed the annual child care limit. Check child counts and completed forms.');
+  }
+  if (plan.childCareClaimant && !verifiedCare) {
     const totalChildCare = round2(taxpayer.deductions.childCareExpenses + spouse.deductions.childCareExpenses);
     const totalUnder7 = taxpayer.deductions.numChildrenUnder7 + spouse.deductions.numChildrenUnder7;
     const total7to16 = taxpayer.deductions.numChildren7to16 + spouse.deductions.numChildren7to16;
@@ -662,8 +679,12 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
     ctx.taxpayerBase.deductions.numChildrenDTCEligible +
     ctx.spouseBase.deductions.numChildrenUnder7 +
     ctx.spouseBase.deductions.numChildren7to16 +
-    ctx.spouseBase.deductions.numChildrenDTCEligible;
+    ctx.spouseBase.deductions.numChildrenDTCEligible + (ctx.taxpayerBase.deductions.numChildrenAge17 ?? 0) + (ctx.spouseBase.deductions.numChildrenAge17 ?? 0);
   const higherIncome = higherNetIncomeSpouse(ctx);
+  const childA = benefitChildCounts(ctx.taxpayerBase.deductions);
+  const childB = benefitChildCounts(ctx.spouseBase.deductions);
+  const householdChildren = { under6: childA.under6 + childB.under6, older: childA.older + childB.older };
+  const careDeduction = (p: PersonInput) => IMPLEMENTED_RULES['child care expenses'](buildUserContext(ctx, p)).amount;
 
   const taxpayerOverrides: CalculationOverrides = {
     benefits: {
@@ -677,6 +698,9 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
     credits: {},
     year: ctx.year,
     spouseEmploymentIncome: spouse.income.employment,
+    spouseAge: spouse.age,
+    householdChildren,
+    spouseChildCareDeduction: careDeduction(spouse),
     spouseCwbDetails: spouse.benefits.cwbDetails,
     spouseCwbNetIncome: estimateNetIncome(buildUserContext(ctx, spouse), true),
     cwbHouseholdDependant: householdDependant,
@@ -698,6 +722,9 @@ function applyPlanBase(plan: OptimizationPlan, ctx: OptimizationContext): Prepar
     credits: {},
     year: ctx.year,
     spouseEmploymentIncome: taxpayer.income.employment,
+    spouseAge: taxpayer.age,
+    householdChildren,
+    spouseChildCareDeduction: careDeduction(taxpayer),
     spouseCwbDetails: taxpayer.benefits.cwbDetails,
     spouseCwbNetIncome: estimateNetIncome(buildUserContext(ctx, taxpayer), true),
     cwbHouseholdDependant: householdDependant,
@@ -895,7 +922,8 @@ function splitTransferCredits(breakdown: ReturnResult['federal']): TransferCredi
     else if (key.includes('disability amount')) disability += credit.amount;
   }
 
-  const other = Math.max(0, round2(breakdown.nonRefundableCreditsTotal - tuition - disability));
+  const derivedTopUp = breakdown.creditsApplied.find(c => c.lineForm === 'Line 34990')?.amount ?? 0;
+  const other = Math.max(0, round2(breakdown.nonRefundableCreditsTotal - tuition - disability - derivedTopUp));
   return { tuition: round2(tuition), disability: round2(disability), other };
 }
 
