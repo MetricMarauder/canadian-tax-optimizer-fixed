@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { notFound } from 'next/navigation';
 import { BracketTable, GuideShell, Note } from '@/components/GuideShell';
 import { money, pct, provinceFromSlug, provinceSlug } from '@/lib/guides';
@@ -143,3 +143,4 @@ export default async function ProvinceBracketsPage({ params }: Props) {
     </GuideShell>
   );
 }
+

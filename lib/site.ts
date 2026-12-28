@@ -6,4 +6,5 @@ export const CONTACT_EMAIL = '';
 export const GITHUB_URL = 'https://github.com/MetricMarauder/canadian-tax-optimizer-fixed';
 export const ISSUES_URL = `${GITHUB_URL}/issues/new`;
 /** Shown on the policy pages. Update whenever their text changes. */
-export const POLICIES_UPDATED = 'December 1, 2026';
+export const POLICIES_UPDATED = 'December 27, 2026';
+

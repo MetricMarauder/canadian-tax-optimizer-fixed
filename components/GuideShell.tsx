@@ -1,5 +1,6 @@
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import type { ReactNode } from 'react';
+import { GuideAdvertisement } from '@/components/GuideAdvertisement';
 import { GUIDES, GUIDES_UPDATED, money, pct, type GuideLink } from '@/lib/guides';
 import type { Bracket } from '@/lib/tax/config';
 
@@ -37,6 +38,8 @@ export function GuideShell({
           {children}
         </div>
       </div>
+
+      <GuideAdvertisement />
 
       <div className="rounded-2xl bg-emerald-700 p-6 text-white shadow-sm">
         <h2 className="text-lg font-semibold">See what this means for your refund</h2>
@@ -117,3 +120,4 @@ export function DataTable({ caption, head, rows }: { caption?: string; head: str
 export function Note({ children }: { children: ReactNode }) {
   return <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{children}</div>;
 }
+

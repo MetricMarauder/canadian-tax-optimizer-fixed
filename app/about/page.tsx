@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { Prose } from '@/components/Prose';
 import { SITE_NAME } from '@/lib/site';
 
@@ -63,3 +63,4 @@ export default function AboutPage() {
     </Prose>
   );
 }
+

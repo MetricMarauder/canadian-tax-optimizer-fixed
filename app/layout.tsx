@@ -1,13 +1,15 @@
 import './globals.css';
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { SiteHeader } from '@/components/SiteHeader';
 import { GUIDES, provinceGuideHref } from '@/lib/guides';
 import { SITE_URL } from '@/lib/site';
+import { ADVERTISING, validPublisher } from '@/lib/advertising';
 import { PROVINCES } from '@/lib/tax/config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  ...(validPublisher(ADVERTISING.publisherId) ? { other: { 'google-adsense-account': ADVERTISING.publisherId } } : {}),
   title: 'Canadian Tax Refund Estimator (2025–2026)',
   description:
     'Free, private tax refund estimator for 2025 and 2026, for every province and territory. Optimizes credits between spouses. Not filing software.',
@@ -67,3 +69,4 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     </html>
   );
 }
+

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { GUIDES, provinceGuideHref } from '@/lib/guides';
 import { SITE_NAME } from '@/lib/site';
 import { PROVINCES } from '@/lib/tax/config';
@@ -56,3 +56,4 @@ export default function GuidesPage() {
     </div>
   );
 }
+

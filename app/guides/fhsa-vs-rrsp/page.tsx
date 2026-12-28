@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { DataTable, GuideShell, Note } from '@/components/GuideShell';
 import { SITE_NAME } from '@/lib/site';
 import { FHSA_ANNUAL_LIMIT } from '@/lib/tax/contributionSplit';
@@ -81,3 +81,4 @@ export default function FhsaVsRrspPage() {
     </GuideShell>
   );
 }
+

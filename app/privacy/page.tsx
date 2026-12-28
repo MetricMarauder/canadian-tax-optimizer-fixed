@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { Prose } from '@/components/Prose';
 import { POLICIES_UPDATED, SITE_NAME } from '@/lib/site';
+import { adsEnabled } from '@/lib/advertising';
 
 export const metadata: Metadata = {
   title: `Privacy policy | ${SITE_NAME}`,
@@ -38,21 +39,15 @@ export default function PrivacyPage() {
       </p>
 
       <h2>Cookies and advertising</h2>
-      <p>The site does not currently set any cookies.</p>
-      <p>
-        We plan to show ads to keep the site free. If we do, advertising partners such as Google may use cookies to
-        show ads based on your visits to this and other websites. Before that happens, we will update this policy,
-        name the partners involved, and ask for your consent where the law requires it. You will be able to opt out
-        of personalized ads through{' '}
-        <a href="https://adssettings.google.com/" target="_blank" rel="noopener noreferrer">
-          Google&apos;s ad settings
-        </a>{' '}
-        or{' '}
-        <a href="https://youradchoices.ca/" target="_blank" rel="noopener noreferrer">
-          YourAdChoices.ca
-        </a>
-        .
-      </p>
+      {adsEnabled() ? (
+        <>
+          <p>We use optional Google AdSense advertising on educational tax guides. The calculator and RRSP/TFSA planner do not load advertising scripts. No tax inputs are sent to advertising partners.</p>
+          <p>If you allow guide advertising, Google and its advertising partners may use cookies, IP addresses, device information and information about guide visits to serve and measure ads, including personalization depending on your settings. See <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from partner sites</a>.</p>
+          <p>You can decline guide advertising or disable it on any guide. Your site-level choice is stored for the browser session. You can also manage Google advertising preferences at <a href="https://adssettings.google.com/">Google ad settings</a> and use the privacy controls provided by Google where applicable.</p>
+        </>
+      ) : (
+        <p>Advertising is currently disabled. We do not load advertising scripts or set advertising cookies. Before enabling optional ads on educational guides, we will disclose the advertising partners and offer privacy choices. Calculator inputs will remain on your device.</p>
+      )}
 
       <h2>Links to other websites</h2>
       <p>
@@ -75,3 +70,4 @@ export default function PrivacyPage() {
     </Prose>
   );
 }
+

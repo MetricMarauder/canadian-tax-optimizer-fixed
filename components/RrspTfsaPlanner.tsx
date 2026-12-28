@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { estimateCppPension, planSavings, type SavingsPlan } from '@/lib/tax/savingsPlanner';
 import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, getConfig, type ProvinceCode } from '@/lib/tax/config';
 
@@ -411,3 +411,4 @@ export function RrspTfsaPlanner() {
     </main>
   );
 }
+

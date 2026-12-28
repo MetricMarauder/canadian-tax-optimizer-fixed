@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { GuideShell, Note } from '@/components/GuideShell';
 import { SITE_NAME } from '@/lib/site';
 
@@ -90,3 +90,4 @@ export default function SpousalRrspPage() {
     </GuideShell>
   );
 }
+

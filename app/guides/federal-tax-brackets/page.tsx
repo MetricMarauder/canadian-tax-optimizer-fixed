@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { BracketTable, GuideShell, Note } from '@/components/GuideShell';
 import { money, pct } from '@/lib/guides';
 import { SITE_NAME } from '@/lib/site';
@@ -75,3 +75,4 @@ export default function FederalBracketsPage() {
     </GuideShell>
   );
 }
+

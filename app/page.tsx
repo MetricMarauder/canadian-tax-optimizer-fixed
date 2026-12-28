@@ -11,7 +11,7 @@ import type {
   MaritalStatus,
   ReturnResult,
 } from '@/lib/api/types';
-import Link from 'next/link';
+import Link from '@/components/SiteLink';
 import { GuideLinks } from '@/components/GuideLinks';
 import { calculate } from '@/lib/api/calculate';
 import { provinceGuideHref } from '@/lib/guides';
