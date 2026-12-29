@@ -3,37 +3,37 @@
 Every parameter (federal, payroll, benefits and all 13 provinces/territories) is defined in
 `scripts/generate-config.py`, which writes `lib/tax/config/<year>.json`. Don't edit the JSON by hand.
 
-## Status of the 2026 tax year (as of November 2026)
+## Status (December 29, 2026)
 
-The app already supports 2026 (`year: 2026`). Federal, payroll and provincial brackets/credit amounts
-come from published 2026 figures. These items are **estimates** and should be replaced when CRA and
-the provinces publish them (normally November 2026 to January 2027):
+The calculator supports 2025, 2026 and 2027, with 2026 selected by default on the
+website. The 2027 planning year uses the CRA's January 2027 T4127 payroll tables
+and TD1 credits, Quebec's published parameters, and the published RRSP/TFSA limits.
+T4127 includes the announced CPP base rate reduction for 2027.
 
-| Item | What's used now | Replace with |
-|---|---|---|
-| CWB 2026 amounts | 2025 × 1.02 | CRA "Canada workers benefit" 2026 amounts |
-| CGEB (GST/HST credit) July 2027–June 2028 | 2026 amounts × 1.02 | CRA indexation table (Nov/Dec 2026) |
-| CCB July 2027–June 2028 | July 2026 × 1.02 | CRA CCB page / indexation table |
-| Provincial benefits from July 2027 (OSTC, OEPTC, NOEC, OCB, BCFB, ACFB, SLITC, NBHSTC, NBCTB, NSALTC, NSCB, PEI, NL, YT, NT, NU) | July 2026 amounts (ON indexed 1.9%) | CRA provincial programs pages and OEPTC/NOEC calculation sheets |
-| B.C. renter's tax credit 2026 threshold | 2025 × 1.022 | gov.bc.ca renter's tax credit page |
-| Quebec solidarity (July 2027) and family allowance (2027) | indexed ~2% | Quebec "Parameters of the personal income tax system for 2027" |
-| NB, NS, NL low-income tax reductions 2026 | indexed / carried forward | NB428, NS428, NL428 2026 forms |
-| Ontario CARE table 2026 | 2025 table | ON479-A 2026 |
+Published sources:
+- [CRA T4127, 124th edition, tables 8.1–8.8](https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4127-payroll-deductions-formulas/t4127-jan/t4127-jan-payroll-deductions-formulas-computer-programs.html)
+- [2027 TD1 and provincial forms](https://www.canada.ca/en/revenue-agency/services/forms-publications/td1-personal-tax-credits-returns/td1-forms-pay-received-on-january-1-later.html)
+- [Registered plan limits and YMPE/YAMPE](https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html)
+- [Quebec 2027 tax parameters, tables 3 and 4](https://cdn-contenu.quebec.ca/cdn-contenu/adm/min/finances/publications-adm/parametres/AUTEN_IncomeTax2027.pdf)
+- [Budget 2026 tax measures, current-law 2027 CWB and caregiver values](https://budget.canada.ca/2026/report-rapport/tm-mf-en.html)
+- [CRA CGEB payment amounts and supplement announcement](https://www.canada.ca/en/revenue-agency/services/child-family-benefits/canada-groceries-essentials-benefit/how-much.html)
+- [PEI 2026/future annual tax brackets](https://www.princeedwardisland.ca/en/information/finance-and-affordability/provincial-personal-income-tax)
 
-Search the generator for `estimate` to find each one.
+2026 updates include corrected PEI bracket, published 2027 Quebec family allowance
+and solidarity amounts, federal July 2027 benefit projections updated using 2.6%
+indexation and Ontario July 2027 benefit projections using 2.1%. The 2027
+one-time CGEB supplement is disclosed separately and excluded from annual
+entitlement totals until precise entitlement and payment mechanics are verified.
 
-CRA usually releases the final 2026 T1 forms in January 2027, and NETFILE for the 2026 tax year is
-expected to open in late February 2027 (the 2025 season opened February 23, 2026). The filing deadline
-is April 30, 2027.
+Still provisional:
+- 2026 Schedule 6 CWB and 2027 province-specific CWB, disability and secondary-earner amounts pending final forms.
+- CGEB, CCB and Ontario benefits based on 2026 returns are projected pending payment tables. Most 2028 benefit amounts are carried forward, with no assumption about future indexing.
+- Provincial reductions, Ontario CARE, medical and remaining credits await the applicable return schedules. OAS for 2027 is the published January–March amount annualized, not the actual full-year amount.
+- Budget 2026's proposed Build Canada Workers Benefit enhancements/advance payment phase-out and refundable caregiver credit have not been applied. Confirm enactment and final amounts before adding them.
+- Quebec remains a simplified TP-1 calculation.
 
-## Adding a new year (e.g. 2027)
-
-1. In `scripts/generate-config.py`, add `config_2027()` (copy `config_2026()` and update values), and add
-   it to `main()`.
-2. Run `python3 scripts/generate-config.py`.
-3. In `lib/tax/config/index.ts`, import `2027.json`, add `2027` to `SUPPORTED_YEARS` and `CONFIGS`.
-4. Add a published-table check for the new year in `tests/provinces.test.ts`.
-5. `npm test` and `npm run build`.
+For each year update the generator, regenerate JSON, verify with independent
+published tables, run the tests and production build. Keep prior tax years selectable.
 
 ## Checklist of parameters per year
 
@@ -50,3 +50,4 @@ is April 30, 2027.
 
 Good sources: CRA "Indexation adjustment for personal income tax and benefit amounts", CRA payroll
 deductions formulas (T4127), KPMG and RCGT annual tax tables, TaxTips.ca, and each province's finance site.
+

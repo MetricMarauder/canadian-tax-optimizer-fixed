@@ -322,14 +322,14 @@ def config_2025():
         "familyAllowance": {
             "_note": "Calendar 2026 amounts (based on 2025 income).",
             "twoParentMax": 3068, "twoParentMin": 1221, "singleParentMax": 4145, "singleParentMin": 1651,
-            "coupleThreshold": 60398, "singleParentThreshold": 44000, "rate": 0.04,
+            "coupleThreshold": 60398, "singleParentThreshold": 44032, "rate": 0.04,
         },
     }
     qc["notes"] = [
         "Quebec is simplified: TP-1 is approximated with Quebec brackets, the basic, living-alone and donation credits, the deduction for workers and the dividend credit. Quebec disability, spouse-transfer and medical credits are not modelled.",
         "Federal tax for Quebec residents is reduced by the 16.5% Quebec abatement; QPP/QPIP and the reduced EI rate replace CPP/EI.",
         "2026 CWB amounts are preliminary estimates; provincial Schedule 6 variants are modeled.",
-        "Family allowance reduction rate (4%) and single-parent threshold are estimates.",
+        "Quebec benefits exclude special supplements and shared custody.",
     ]
     provinces["QC"] = qc
 
@@ -370,7 +370,7 @@ def config_2025():
 def config_2026():
     c = config_2025()
     c["year"] = 2026
-    est = "(estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)"
+    est = "(estimate: 2025-return amounts projected using the published 2027 indexation rate until CRA publishes July 2027 benefit tables)"
 
     c["federal"].update({
         "brackets": brackets([58523, 117045, 181440, 258482], [0.14, 0.205, 0.26, 0.29, 0.33]),
@@ -400,12 +400,12 @@ def config_2026():
     c["benefits"]["cwb"]["_note"] = "2026 CWB amounts are estimates (2025 × 1.02)."
     c["benefits"]["gstHst"].update({
         "_note": "CGEB for July 2027–June 2028 " + est,
-        "baseAdult": 454, "baseSpouse": 454, "baseSingleParentFirstChild": 454, "perChild": 239,
-        "singleAdditionalBase": 11795, "singleAdditionalMax": 239, "reductionBase": 47361,
+        "baseAdult": 457, "baseSpouse": 457, "baseSingleParentFirstChild": 457, "perChild": 240,
+        "singleAdditionalBase": 11865, "singleAdditionalMax": 240, "reductionBase": 47639,
     })
     c["benefits"]["ccb"].update({
         "_note": "CCB for July 2027–June 2028 " + est,
-        "under6": 8320, "age6to17": 7021, "threshold1": 39002, "threshold2": 84504,
+        "under6": 8369, "age6to17": 7062, "threshold1": 39231, "threshold2": 85001,
     })
 
     p = c["provinces"]
@@ -417,13 +417,13 @@ def config_2026():
     on["disabilityAmount"] = 10494
     on["surtax"] = [{"threshold": 5818, "rate": 0.20}, {"threshold": 7446, "rate": 0.36}]
     on["taxReduction"] = {"type": "ontario", "basic": 300, "perDependant": 554}
-    on["benefits"][1].update({"perPerson": 385, "singleThreshold": 29599, "familyThreshold": 36999})
-    on["benefits"][2].update({"perChild": 1793, "threshold": 27375})
-    on["benefits"][3].update({"energyMax": 296, "propertyCap": 962, "propertyAddOn": 74,
-                              "singleThreshold": 29599, "familyThreshold": 36999, "seniorPropertyCap": 592, "seniorPropertyAddOn": 629,
-                              "seniorSingleThreshold": 36999, "seniorFamilyThreshold": 44399})
-    on["benefits"][4].update({"singleMax": 193, "familyMax": 296, "singleThreshold": 51799, "familyThreshold": 66598})
-    on["notes"] = on["notes"] + ["OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 " + est,
+    on["benefits"][1].update({"perPerson": 386, "singleThreshold": 29657, "familyThreshold": 37071})
+    on["benefits"][2].update({"perChild": 1797, "threshold": 27429})
+    on["benefits"][3].update({"energyMax": 296, "propertyCap": 964, "propertyAddOn": 75,
+                              "singleThreshold": 29657, "familyThreshold": 37071, "seniorPropertyCap": 593, "seniorPropertyAddOn": 630,
+                              "seniorSingleThreshold": 37071, "seniorFamilyThreshold": 44486})
+    on["benefits"][4].update({"singleMax": 193, "familyMax": 296, "singleThreshold": 51900, "familyThreshold": 66728})
+    on["notes"] = on["notes"] + ["OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 projected with Ontario 2.1% indexation; amounts not yet published.",
                                  "CARE table assumed unchanged for 2026."]
 
     bc = p["BC"]
@@ -469,7 +469,7 @@ def config_2026():
     ns["notes"].append("Nova Scotia low-income tax reduction assumed unchanged for 2026 (estimate).")
 
     pe = p["PE"]
-    pe["brackets"] = brackets([33928, 65820, 106890, 142250, 200000], [0.095, 0.1347, 0.166, 0.1762, 0.19, 0.20])
+    pe["brackets"] = brackets([33928, 65820, 106890, 142520, 200000], [0.095, 0.1347, 0.166, 0.1762, 0.19, 0.20])
     pe["basicPersonalAmount"] = bpa_flat(15000)
     pe["spouseAmount"] = {"max": 12740, "threshold": 1274}
     pe["donationCredit"] = {"first200Rate": 0.095, "over200Rate": 0.20}
@@ -510,10 +510,12 @@ def config_2026():
     q["livingAloneAmount"] = 2172
     q["workerDeductionMax"] = 1450
     q["workPremium"].update({"singleThreshold": 12808, "coupleThreshold": 19828})
-    q["solidarity"].update({"_note": "July 2027–June 2028 " + est, "qstBasic": 370, "qstSpouse": 370,
-                            "qstLivingAlone": 175, "housingCouple": 924, "housingSingle": 761,
-                            "housingPerChild": 161, "threshold": 44059})
-    q["familyAllowance"]["_note"] = "Calendar 2027 " + est
+    q["solidarity"].update({"_note": "July 2027–June 2028: published Quebec 2027 parameters, table 4", "qstBasic": 374, "qstSpouse": 374,
+                            "qstLivingAlone": 177, "housingCouple": 935, "housingSingle": 769,
+                            "housingPerChild": 163, "threshold": 44555})
+    q["familyAllowance"].update({"_note": "Calendar 2027: published Quebec 2027 parameters, table 3",
+                                 "twoParentMax": 3165, "twoParentMin": 1259, "singleParentMax": 4276,
+                                 "singleParentMin": 1703, "coupleThreshold": 62169, "singleParentThreshold": 45328})
 
     # Mark indexed benefit carry-forwards
     for code in ["NS", "PE", "NL", "YT", "NT", "NB", "SK", "AB", "BC"]:
@@ -523,8 +525,87 @@ def config_2026():
     return c
 
 
+
+# --------------------------------------------------------------------------------------------
+# 2027 — preliminary return estimate, using CRA T4127 124th edition, Chapter 8,
+# and Quebec Ministry of Finance 2027 parameters. Budget 2026 proposed CWB and
+# refundable caregiver reforms are not included until enactment is verified.
+# --------------------------------------------------------------------------------------------
+def config_2027():
+    c = config_2026()
+    c["year"] = 2027
+    f = c["federal"]
+    f.update({
+        "brackets": brackets([60044, 120088, 186157, 265203], [0.14, 0.205, 0.26, 0.29, 0.33]),
+        "basicPersonalAmount": {"base": 16879, "min": 15214, "phaseoutStart": 186157, "phaseoutEnd": 265203},
+        "canadaEmploymentAmountMax": 1540, "disabilityAmount": 10610,
+        "donationCredit": {**f["donationCredit"], "topRateIncomeThreshold": 265203},
+    })
+    c["payroll"]["cpp"].update({"ympe": 76700, "yampe": 87400, "baseRate": 0.0475})
+    c["payroll"]["ei"].update({"maxInsurableEarnings": 70800, "rate": 0.0164, "quebecRate": 0.0129})
+    c["payroll"]["qpip"]["maxInsurableEarnings"] = 106000
+    c["retirement"].update({
+        "ageAmount": {"max": 9448, "threshold": 47639, "rate": 0.15},
+        # Annualized January–March 2027 OAS amount (later quarters unknown).
+        "oas": {"annualMax": 9186.60, "recoveryThreshold": round(95323 * 1.026), "recoveryRate": 0.15},
+        "rrspDollarLimit": 35390, "tfsaAnnualLimit": 7500,
+    })
+    c["benefits"]["cwb"] = cwb(1709, 2943, 28104, 32064, 882, 39496, 51687, 17149)
+    c["benefits"]["cwb"]["_note"] = "2027 basic CWB current-law amounts published in Budget 2026; disability and secondary-earner exemption projected with 2.6% indexation. Proposed Build Canada Workers Benefit not included."
+    for key in ("gstHst", "ccb"):
+        c["benefits"][key]["_note"] = "July 2028–June 2029: provisional carry-forward of projected July 2027 amounts; future indexing not yet known."
+
+    p = c["provinces"]
+    # Source: CRA T4127 Table 8.1 and Table 8.2. Quebec: 2027 tax parameters.
+    thresholds = {
+        "AB": [62424, 157344, 188813, 251750, 377625],
+        "BC": [50363, 100728, 115648, 140430, 190405, 265545],
+        "MB": [47000, 100000], "NB": [53693, 107388, 198902],
+        "NL": [46152, 92303, 164792, 230710, 294734, 589469, 1178938],
+        "NS": [32080, 64160, 100827, 162624], "NT": [54381, 108765, 176827],
+        "NU": [57252, 114503, 186156], "ON": [55023, 110049, 150000, 220000],
+        "PE": [33928, 65820, 106890, 142520, 200000], "SK": [55950, 159856],
+        "YT": [60044, 120088, 186157, 500000], "QC": [56055, 112105, 136410],
+    }
+    bpas = {"AB": 23225, "BC": 13216, "MB": 15780, "NB": 14019, "NL": 15495,
+            "NS": 12350, "NT": 18672, "NU": 20170, "ON": 13261, "PE": 15000,
+            "SK": 21411, "QC": 19549}
+    # TD1 2027 provincial forms: spouse maximum, full-credit income threshold, DTC.
+    credits = {"AB": (23225, 0, 17915), "BC": (11317, 1132, 9913),
+               "MB": (9134, 0, 6180), "NB": (10988, 1099, 10476),
+               "NL": (9444, 945, 7799), "NS": (12350, 919, 7341),
+               "NT": (18672, 0, 15142), "NU": (20170, 0, 17168),
+               "ON": (11261, 1126, 10714), "PE": (12740, 1274, 6890),
+               "SK": (21411, 2141, 14637)}
+    for code, prov in p.items():
+        prov["brackets"] = brackets(thresholds[code], [b["rate"] for b in prov["brackets"]])
+        if code in bpas:
+            prov["basicPersonalAmount"]["base"] = bpas[code]
+        if code in credits:
+            max_spouse, threshold, disability = credits[code]
+            prov["spouseAmount"] = {"max": max_spouse, "threshold": threshold}
+            prov["disabilityAmount"] = disability
+        if code == "YT":
+            prov["disabilityAmount"] = 10610
+            prov["canadaEmploymentAmount"] = 1540
+        prov["notes"].append("2027 planning estimate: published brackets, basic personal, and modeled TD1 spouse and disability amounts; remaining reductions and benefits are provisional until return forms and payment tables are published.")
+
+    p["ON"]["surtax"] = [{"threshold": 5940, "rate": .20}, {"threshold": 7603, "rate": .36}]
+    p["ON"]["taxReduction"] = {"type": "ontario", "basic": 306, "perDependant": round(554 * 1.021)}
+    p["NB"]["taxReduction"].update({k: round(p["NB"]["taxReduction"][k] * 1.026) for k in ("basic", "spouse", "threshold")})
+    p["NL"]["taxReduction"].update({k: round(p["NL"]["taxReduction"][k] * 1.033) for k in ("basic", "spouse", "threshold")})
+    p["BC"]["benefits"][1]["threshold"] = round(p["BC"]["benefits"][1]["threshold"] * 1.026)
+    p["QC"]["donationCredit"]["topRateIncomeThreshold"] = 136410
+    q = p["QC"]["quebec"]
+    q.update({"livingAloneAmount": 2240, "workerDeductionMax": 1495})
+    q["workPremium"].update({"singleThreshold": 13132, "coupleThreshold": 20334})
+    q["solidarity"]["_note"] = "July 2028–June 2029 estimate, carried forward from published July 2027 amounts."
+    q["familyAllowance"]["_note"] = "Calendar 2028 estimate, carried forward from published 2027 amounts."
+    return c
+
+
 def main():
-    for cfg in (config_2025(), config_2026()):
+    for cfg in (config_2025(), config_2026(), config_2027()):
         path = os.path.join(OUT_DIR, f"{cfg['year']}.json")
         with open(path, "w") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)

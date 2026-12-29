@@ -15,7 +15,7 @@ import Link from '@/components/SiteLink';
 import { GuideLinks } from '@/components/GuideLinks';
 import { calculate } from '@/lib/api/calculate';
 import { provinceGuideHref } from '@/lib/guides';
-import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
+import { PROVINCES, SUPPORTED_YEARS, type ProvinceCode } from '@/lib/tax/config';
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -647,7 +647,7 @@ function CwbRrspCard({ result }: { result: CalculateResponse }) {
         <div className="flex justify-between gap-3"><dt>Projected annual CWB</dt><dd className="font-medium tabular-nums">{exactMoney(o.annualCwb)}</dd></div>
         <div className="flex justify-between gap-3"><dt>Projected CWB remaining on return after RC210</dt><dd className="font-semibold tabular-nums">{exactMoney(o.netCwbAtFiling)}</dd></div>
       </dl>
-      <p className="mt-3 text-xs">This is a what-if only. No contribution is assumed in your current refund or made on your behalf. {o.roomUnconfirmed ? 'RRSP room is unconfirmed; check your CRA notice of assessment before relying on this estimate.' : 'Uses the RRSP deduction limits entered.'} {result.year === 2026 ? '2026 CWB parameters are preliminary.' : ''}</p>
+      <p className="mt-3 text-xs">This is a what-if only. No contribution is assumed in your current refund or made on your behalf. {o.roomUnconfirmed ? 'RRSP room is unconfirmed; check your CRA notice of assessment before relying on this estimate.' : 'Uses the RRSP deduction limits entered.'} {result.year >= 2026 ? 'Some CWB parameters are preliminary.' : ''}</p>
     </div>
   );
 }
@@ -916,6 +916,17 @@ function Results({
         </div>
       </div>
 
+      {result.year >= 2026 && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {result.year === 2027 ? '2027 planning estimate uses published tax brackets and payroll limits. Some credits and future benefits remain projected. Proposed Build Canada Workers Benefit and refundable caregiver changes are not included.' : '2026 estimate uses updated published figures where available. Final return forms and July 2027 benefit amounts may differ.'}
+        </p>
+      )}
+      {result.year === 2025 && (
+        <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+          CRA has announced a separate early-2027 Canada Groceries and Essentials Benefit supplement of up to 50% of the July 2026–June 2027 entitlement. The one-time payment is not included in the annual benefit estimate or refund.{' '}
+          <a className="underline" href="https://www.canada.ca/en/revenue-agency/services/child-family-benefits/canada-groceries-essentials-benefit/how-much.html">CRA details</a>.
+        </p>
+      )}
       <FilingCard result={result} />
       <CwbRrspCard result={result} />
 
@@ -978,7 +989,7 @@ export default function HomePage() {
 
   const [household, setHousehold] = useState<HouseholdForm>({
     province: 'ON',
-    year: DEFAULT_YEAR,
+    year: 2026,
     maritalStatus: 'single',
     rentPaid: '',
     propertyTaxPaid: '',
@@ -1046,7 +1057,7 @@ export default function HomePage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">Estimate your tax refund</h1>
         <p className="mt-2 text-slate-600">
-          For 2025 or 2026, in any province or territory. Takes a few minutes; nothing you enter leaves your browser.{' '}
+          For 2025, 2026 or 2027, in any province or territory. Takes a few minutes; nothing you enter leaves your browser.{' '}
           <Link href="/guides" className="font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800">
             Browse tax guides
           </Link>
@@ -1069,7 +1080,7 @@ export default function HomePage() {
               {SUPPORTED_YEARS.map((y) => (
                 <option key={y} value={y}>
                   {y}
-                  {y === 2026 ? ' (preliminary, filed in 2027)' : ''}
+                  {y === 2027 ? ' (planning estimate, filed in 2028)' : y === 2026 ? ' (filed in 2027)' : ''}
                 </option>
               ))}
             </select>

@@ -92,24 +92,24 @@
       "_note": "2026 CWB amounts are estimates (2025 × 1.02)."
     },
     "gstHst": {
-      "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-      "baseAdult": 454,
-      "baseSpouse": 454,
-      "baseSingleParentFirstChild": 454,
-      "perChild": 239,
-      "singleAdditionalBase": 11795,
-      "singleAdditionalMax": 239,
+      "_note": "CGEB for July 2027–June 2028 (estimate: 2025-return amounts projected using the published 2027 indexation rate until CRA publishes July 2027 benefit tables)",
+      "baseAdult": 457,
+      "baseSpouse": 457,
+      "baseSingleParentFirstChild": 457,
+      "perChild": 240,
+      "singleAdditionalBase": 11865,
+      "singleAdditionalMax": 240,
       "singleAdditionalRate": 0.02,
       "enhancementFactor": 1,
-      "reductionBase": 47361,
+      "reductionBase": 47639,
       "reductionRate": 0.05
     },
     "ccb": {
-      "_note": "CCB for July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-      "under6": 8320,
-      "age6to17": 7021,
-      "threshold1": 39002,
-      "threshold2": 84504,
+      "_note": "CCB for July 2027–June 2028 (estimate: 2025-return amounts projected using the published 2027 indexation rate until CRA publishes July 2027 benefit tables)",
+      "under6": 8369,
+      "age6to17": 7062,
+      "threshold1": 39231,
+      "threshold2": 85001,
       "rates1": [
         0.07,
         0.135,
@@ -338,16 +338,16 @@
         {
           "id": "on_ostc",
           "name": "Ontario sales tax credit (OTB)",
-          "perPerson": 385,
-          "singleThreshold": 29599,
-          "familyThreshold": 36999,
+          "perPerson": 386,
+          "singleThreshold": 29657,
+          "familyThreshold": 37071,
           "rate": 0.04
         },
         {
           "id": "on_ocb",
           "name": "Ontario child benefit",
-          "perChild": 1793,
-          "threshold": 27375,
+          "perChild": 1797,
+          "threshold": 27429,
           "rate": 0.08
         },
         {
@@ -356,14 +356,14 @@
           "rentShare": 0.2,
           "energyMax": 296,
           "propertyRate": 0.1,
-          "propertyCap": 962,
-          "propertyAddOn": 74,
-          "singleThreshold": 29599,
-          "familyThreshold": 36999,
-          "seniorPropertyCap": 592,
-          "seniorPropertyAddOn": 629,
-          "seniorSingleThreshold": 36999,
-          "seniorFamilyThreshold": 44399,
+          "propertyCap": 964,
+          "propertyAddOn": 75,
+          "singleThreshold": 29657,
+          "familyThreshold": 37071,
+          "seniorPropertyCap": 593,
+          "seniorPropertyAddOn": 630,
+          "seniorSingleThreshold": 37071,
+          "seniorFamilyThreshold": 44486,
           "rate": 0.02
         },
         {
@@ -371,14 +371,14 @@
           "name": "Northern Ontario energy credit (OTB)",
           "singleMax": 193,
           "familyMax": 296,
-          "singleThreshold": 51799,
-          "familyThreshold": 66598,
+          "singleThreshold": 51900,
+          "familyThreshold": 66728,
           "rate": 0.01
         }
       ],
       "notes": [
         "OEPTC includes senior and non-senior rent/property tax calculations. Student residences, long-term care, reserves, shared custody and senior homeowner grant adjustment are not modeled.",
-        "OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
+        "OSTC, Ontario child benefit, OEPTC and NOEC for July 2027 projected with Ontario 2.1% indexation; amounts not yet published.",
         "CARE table assumed unchanged for 2026."
       ],
       "surtax": [
@@ -846,7 +846,7 @@
           "rate": 0.166
         },
         {
-          "upTo": 142250,
+          "upTo": 142520,
           "rate": 0.1762
         },
         {
@@ -1225,7 +1225,7 @@
         "Quebec is simplified: TP-1 is approximated with Quebec brackets, the basic, living-alone and donation credits, the deduction for workers and the dividend credit. Quebec disability, spouse-transfer and medical credits are not modelled.",
         "Federal tax for Quebec residents is reduced by the 16.5% Quebec abatement; QPP/QPIP and the reduced EI rate replace CPP/EI.",
         "2026 CWB amounts are preliminary estimates; provincial Schedule 6 variants are modeled.",
-        "Family allowance reduction rate (4%) and single-parent threshold are estimates."
+        "Quebec benefits exclude special supplements and shared custody."
       ],
       "quebec": {
         "livingAloneAmount": 2172,
@@ -1243,24 +1243,24 @@
           "reductionRate": 0.1
         },
         "solidarity": {
-          "_note": "July 2027–June 2028 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-          "qstBasic": 370,
-          "qstSpouse": 370,
-          "qstLivingAlone": 175,
-          "housingCouple": 924,
-          "housingSingle": 761,
-          "housingPerChild": 161,
-          "threshold": 44059,
+          "_note": "July 2027–June 2028: published Quebec 2027 parameters, table 4",
+          "qstBasic": 374,
+          "qstSpouse": 374,
+          "qstLivingAlone": 177,
+          "housingCouple": 935,
+          "housingSingle": 769,
+          "housingPerChild": 163,
+          "threshold": 44555,
           "rate": 0.06
         },
         "familyAllowance": {
-          "_note": "Calendar 2027 (estimate: 2025-return amounts indexed about 2% until CRA publishes the July 2027 amounts)",
-          "twoParentMax": 3068,
-          "twoParentMin": 1221,
-          "singleParentMax": 4145,
-          "singleParentMin": 1651,
-          "coupleThreshold": 60398,
-          "singleParentThreshold": 44000,
+          "_note": "Calendar 2027: published Quebec 2027 parameters, table 3",
+          "twoParentMax": 3165,
+          "twoParentMin": 1259,
+          "singleParentMax": 4276,
+          "singleParentMin": 1703,
+          "coupleThreshold": 62169,
+          "singleParentThreshold": 45328,
           "rate": 0.04
         }
       }

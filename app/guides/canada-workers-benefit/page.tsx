@@ -8,12 +8,13 @@ import { getConfig } from '@/lib/tax/config';
 export const metadata: Metadata = {
   title: `Canada Workers Benefit: amounts and eligibility | ${SITE_NAME}`,
   description:
-    'Canada Workers Benefit maximum amounts, income ranges and disability supplement for 2025 and 2026, and who qualifies.',
+    'Canada Workers Benefit maximum amounts, income ranges and disability supplement for 2025 to 2027, and who qualifies.',
 };
 
 export default function CwbPage() {
   const c25 = getConfig(2025).benefits.cwb;
   const c26 = getConfig(2026).benefits.cwb;
+  const c27 = getConfig(2027).benefits.cwb;
 
   return (
     <GuideShell
@@ -29,19 +30,19 @@ export default function CwbPage() {
     >
       <h2>Amounts</h2>
       <DataTable
-        head={['', '2025', '2026 (estimate)']}
+        head={['', '2025', '2026 (estimate)', '2027 (current-law estimate)']}
         rows={[
-          ['Maximum, single', money(c25.singleMax), money(c26.singleMax)],
-          ['Starts going down at (single)', money(c25.singlePhaseoutStart), money(c26.singlePhaseoutStart)],
-          ['Reaches zero at (single)', money(c25.singlePhaseoutEnd), money(c26.singlePhaseoutEnd)],
-          ['Maximum, family', money(c25.familyMax), money(c26.familyMax)],
-          ['Starts going down at (family)', money(c25.familyPhaseoutStart), money(c26.familyPhaseoutStart)],
-          ['Reaches zero at (family)', money(c25.familyPhaseoutEnd), money(c26.familyPhaseoutEnd)],
-          ['Disability supplement, maximum', money(c25.disabilityMax), money(c26.disabilityMax)],
+          ['Maximum, single', money(c25.singleMax), money(c26.singleMax), money(c27.singleMax)],
+          ['Starts going down at (single)', money(c25.singlePhaseoutStart), money(c26.singlePhaseoutStart), money(c27.singlePhaseoutStart)],
+          ['Reaches zero at (single)', money(c25.singlePhaseoutEnd), money(c26.singlePhaseoutEnd), money(c27.singlePhaseoutEnd)],
+          ['Maximum, family', money(c25.familyMax), money(c26.familyMax), money(c27.familyMax)],
+          ['Starts going down at (family)', money(c25.familyPhaseoutStart), money(c26.familyPhaseoutStart), money(c27.familyPhaseoutStart)],
+          ['Reaches zero at (family)', money(c25.familyPhaseoutEnd), money(c26.familyPhaseoutEnd), money(c27.familyPhaseoutEnd)],
+          ['Disability supplement, maximum', money(c25.disabilityMax), money(c26.disabilityMax), money(c27.disabilityMax)],
         ]}
       />
       <Note>
-        2026 figures are our estimates until CRA publishes the official amounts. Alberta, Quebec and Nunavut set their
+        2026 figures and some 2027 amounts remain estimates. The 2027 basic amounts reflect current law as described in Budget 2026. Proposed Build Canada Workers Benefit enhancements are not included. Alberta, Quebec and Nunavut set their
         own CWB amounts, so the general figures above differ from their province-specific calculations.
       </Note>
 

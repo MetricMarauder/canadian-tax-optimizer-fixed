@@ -6,14 +6,15 @@ import { SITE_NAME } from '@/lib/site';
 import { getConfig } from '@/lib/tax/config';
 
 export const metadata: Metadata = {
-  title: `Federal tax brackets 2025 and 2026 | ${SITE_NAME}`,
+  title: `Federal tax brackets 2025 to 2027 | ${SITE_NAME}`,
   description:
-    'Canada’s federal income tax brackets and rates for 2025 and 2026, the basic personal amount, and a worked example.',
+    'Canada’s federal income tax brackets and rates for 2025 to 2027, the basic personal amount, and a worked example.',
 };
 
 export default function FederalBracketsPage() {
   const c25 = getConfig(2025).federal;
   const c26 = getConfig(2026).federal;
+  const c27 = getConfig(2027).federal;
   const b = c26.brackets;
 
   // Worked example: $80,000 of taxable income in 2026, before credits.
@@ -23,7 +24,7 @@ export default function FederalBracketsPage() {
 
   return (
     <GuideShell
-      title="Federal tax brackets for 2025 and 2026"
+      title="Federal tax brackets for 2025 to 2027"
       intro={
         <p>
           Everyone in Canada pays federal income tax on the same brackets, plus tax to their province or territory.
@@ -33,7 +34,8 @@ export default function FederalBracketsPage() {
       }
       related={['/guides/basic-personal-amount', '/guides/cpp-ei-rates', '/guides/why-refund-different']}
     >
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-3">
+        <BracketTable brackets={c27.brackets} caption="2027 federal brackets" />
         <BracketTable brackets={c26.brackets} caption="2026 federal brackets" />
         <BracketTable brackets={c25.brackets} caption="2025 federal brackets" />
       </div>
@@ -62,6 +64,7 @@ export default function FederalBracketsPage() {
         {money(c26.basicPersonalAmount.phaseoutEnd)}.
       </p>
 
+      <p>For 2027, the published federal basic personal amount is {money(c27.basicPersonalAmount.base)}, reducing to {money(c27.basicPersonalAmount.min)} for high incomes.</p>
       <h2>Taxable income vs total income</h2>
       <p>
         Brackets apply to <em>taxable</em> income: total income minus deductions such as RRSP and FHSA contributions,

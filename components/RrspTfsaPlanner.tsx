@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import Link from '@/components/SiteLink';
 import { estimateCppPension, planSavings, type SavingsPlan } from '@/lib/tax/savingsPlanner';
-import { DEFAULT_YEAR, PROVINCES, SUPPORTED_YEARS, getConfig, type ProvinceCode } from '@/lib/tax/config';
+import { PROVINCES, SUPPORTED_YEARS, getConfig, type ProvinceCode } from '@/lib/tax/config';
 
 function toNumber(v: string): number {
   const cleaned = v.replace(/[$,%\s]/g, '');
@@ -87,7 +87,7 @@ type Form = {
 
 const INITIAL: Form = {
   province: 'ON',
-  year: DEFAULT_YEAR,
+  year: 2026,
   age: '',
   employmentIncome: '',
   yearlySavings: '',
@@ -325,7 +325,7 @@ export function RrspTfsaPlanner() {
             {SUPPORTED_YEARS.map((y) => (
               <option key={y} value={y}>
                 {y}
-                {y === 2026 ? ' (preliminary)' : ''}
+                {y === 2027 ? ' (planning estimate)' : y === 2026 ? ' (preliminary)' : ''}
               </option>
             ))}
           </select>

@@ -51,6 +51,20 @@ describe('filing-only optimization', () => {
       .toBeLessThan(Math.abs(res.filingOptimization!.before.taxpayer-res.filingOptimization!.before.spouse));
   });
 
+  it('preserves the existing household contributions with no additional budget in 2027', () => {
+    const req = {...request(person(6050), person(3500, 6700)), year: 2027};
+    const res = calculate(req);
+    const advice = calculateContributionAdvice(req);
+    expect(advice.totalAmount).toBe(0);
+    expect(advice.totalGain).toBe(0);
+    expect(advice.suggestions).toEqual([]);
+    expect(res.filingOptimization!.after.combined).toEqual(res.household.refundOrOwing);
+    expect(calculateContributionSplit(req)!.bestRefunds.combined).toEqual(res.household.refundOrOwing);
+    expect(req.taxpayer.deductions.rrspContributions).toBe(6050);
+    expect(req.spouse.deductions.rrspContributions).toBe(3500);
+    expect(req.spouse.deductions.fhsaContributions).toBe(6700);
+  });
+
   it('still allows a positive budget and unlimited planning when explicitly requested through the API', () => {
     const single = { year:2026, province:'ON', household:{maritalStatus:'single',savingsBudget:500}, taxpayer:person(0) };
     expect(calculateContributionAdvice(single).totalAmount).toBe(500);

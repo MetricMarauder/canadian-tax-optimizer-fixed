@@ -28,7 +28,7 @@ export default function DisclaimerPage() {
         <li>rounding, and changes to tax rules</li>
       </ul>
       <p>
-        2026 figures are preliminary. Some rates and amounts are estimated until governments publish final values,
+        Some 2026 and 2027 figures are preliminary. Some rates and amounts are estimated until governments publish final values,
         and we update them when they do.
       </p>
 

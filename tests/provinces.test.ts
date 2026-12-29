@@ -99,7 +99,7 @@ describe('2026 parameters match published tax tables', () => {
 });
 
 describe('every province and territory', () => {
-  for (const year of [2025, 2026]) {
+  for (const year of [2025, 2026, 2027]) {
     for (const { code, name } of PROVINCES) {
       it(`${year} ${code}: single $60k employee produces a sane return`, () => {
         const res = calculateFromItems(single(person(code, 60000, { taxesWithheld: 9000 }), year), items);
@@ -214,3 +214,4 @@ describe('API schema', () => {
     expect(() => CalculateRequestSchema.parse({ ...base, province: 'ON', year: 2019 })).toThrow();
   });
 });
+

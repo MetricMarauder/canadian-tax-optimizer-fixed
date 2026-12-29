@@ -144,7 +144,7 @@ describe('RRSP vs TFSA planner: recommendations', () => {
 
   it('works in every province for both years', () => {
     for (const province of ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'] as const) {
-      for (const year of [2025, 2026]) {
+      for (const year of [2025, 2026, 2027]) {
         const plan = planSavings({ ...base, province, year });
         const s = plan.recommended;
         expect(s.rrspPerYear - s.refundPerYear + s.tfsaPerYear).toBeCloseTo(10000, 0);
@@ -169,3 +169,4 @@ describe('RRSP vs TFSA planner: recommendations', () => {
     expect(() => planSavings({ ...base, province: 'XX' as never })).toThrow();
   });
 });
+

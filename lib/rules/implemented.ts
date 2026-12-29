@@ -172,7 +172,7 @@ export const IMPLEMENTED_RULES: Record<string, MappingFn> = {
     const dollars = (n: number) => `$${cwbDollarFormatter.format(n)}`;
     const whose = family ? 'family ' : '';
     const audit = `Schedule 6: ${dollars(workingIncome)} of ${whose}working income (line 6); adjusted net incomes ${dollars(selfNet + spouseNet)} (line 13), less secondary-earner exemption ${dollars(exemption)} (line 14) = ${dollars(ani)} adjusted ${whose}net income (line 15).`;
-    const caveat = ctx.config.year === 2026 ? ' 2026 parameters are preliminary estimates.' : '';
+    const caveat = ctx.config.year >= 2026 ? ` ${ctx.config.year} parameters include preliminary estimates.` : '';
     const withAudit = (reason: string) => `${reason} ${audit}${caveat}`;
     if (selfWork <= 0) return no(withAudit('The claimant must have working income.'));
     // Step 2: exact statutory phase-in and phase-out rates.

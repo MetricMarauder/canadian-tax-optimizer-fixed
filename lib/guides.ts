@@ -1,7 +1,7 @@
 import { PROVINCES, type ProvinceCode } from '@/lib/tax/config';
 
 /** Date shown on guides. Update when their content or the tax data they quote changes. */
-export const GUIDES_UPDATED = 'December 1, 2026';
+export const GUIDES_UPDATED = 'December 29, 2026';
 
 export type GuideLink = { href: string; title: string; description: string };
 
@@ -9,17 +9,17 @@ export type GuideLink = { href: string; title: string; description: string };
 export const GUIDES: GuideLink[] = [
   {
     href: '/guides/federal-tax-brackets',
-    title: 'Federal tax brackets for 2025 and 2026',
+    title: 'Federal tax brackets for 2025 to 2027',
     description: 'Canada’s federal income tax rates, the basic personal amount, and how brackets actually work.',
   },
   {
     href: '/guides/basic-personal-amount',
-    title: 'Basic personal amount by province (2025 and 2026)',
+    title: 'Basic personal amount by province (2025 to 2027)',
     description: 'How much income each province and territory lets you earn before provincial tax applies.',
   },
   {
     href: '/guides/cpp-ei-rates',
-    title: 'CPP and EI contribution rates for 2025 and 2026',
+    title: 'CPP and EI contribution rates for 2025 to 2027',
     description: 'Maximum pensionable and insurable earnings, contribution rates, and how they affect your refund.',
   },
   {
@@ -69,3 +69,4 @@ export const money = (n: number) => `$${Math.round(n).toLocaleString('en-CA')}`;
 
 /** 0.0505 → "5.05%", 0.14 → "14%". */
 export const pct = (r: number) => `${Number((r * 100).toFixed(3))}%`;
+

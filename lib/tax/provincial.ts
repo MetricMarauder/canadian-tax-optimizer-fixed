@@ -465,8 +465,9 @@ function quebecSolidarity(prov: ProvinceConfig, env: BenefitEnv): number {
 function quebecFamilyAllowance(prov: ProvinceConfig, env: BenefitEnv): number {
   if (env.kids <= 0) return 0;
   const f = prov.quebec!.familyAllowance;
-  const max = (env.isFamily ? f.twoParentMax : f.singleParentMax) * env.kids;
-  const min = (env.isFamily ? f.twoParentMin : f.singleParentMin) * env.kids;
+  // Quebec's single-parent supplement is a household amount, not per child.
+  const max = f.twoParentMax * env.kids + (env.isFamily ? 0 : f.singleParentMax - f.twoParentMax);
+  const min = f.twoParentMin * env.kids + (env.isFamily ? 0 : f.singleParentMin - f.twoParentMin);
   const threshold = env.isFamily ? f.coupleThreshold : f.singleParentThreshold;
   return Math.max(min, max - Math.max(0, env.afni - threshold) * f.rate);
 }

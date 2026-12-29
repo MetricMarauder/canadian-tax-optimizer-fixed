@@ -3,17 +3,18 @@ import { round2 } from './income';
 
 /** 2025 Federal Worksheet, Schedule 5, ON428 and Worksheet ON428.
  * 2026 uses published $2,890 federal medical threshold and estimated indexed
- * values (Federal 2%, Ontario 1.9%) until the 2026 return worksheets are available. */
+ * values (Federal 2%, Ontario 1.9%; 2027 federal 2.6%, Ontario 2.1%).
+ * Budget 2026 publishes the 2027 caregiver amounts under current law. */
 export function familyCreditParameters(year: number) {
-  const fed = (n: number) => year === 2026 ? Math.round(n * 1.02) : n;
-  const on = (n: number) => year === 2026 ? Math.round(n * 1.019) : n;
+  const fed = (n: number) => year >= 2026 ? Math.round(Math.round(n * 1.02) * (year === 2027 ? 1.026 : 1)) : n;
+  const on = (n: number) => year >= 2026 ? Math.round(Math.round(n * 1.019) * (year === 2027 ? 1.021 : 1)) : n;
   return {
-    federalMedicalThreshold: year === 2026 ? 2890 : 2834,
+    federalMedicalThreshold: year === 2027 ? 2965 : year === 2026 ? 2890 : 2834,
     ontarioMedicalThreshold: on(2885),
     supplementMax: fed(1504), supplementIncomeThreshold: fed(33294), supplementMinEarnings: fed(4390),
-    caregiverChild: fed(2687), caregiverAdultMax: fed(8601), caregiverAdultThreshold: fed(28798),
+    caregiverChild: year === 2027 ? 2812 : fed(2687), caregiverAdultMax: year === 2027 ? 9001 : fed(8601), caregiverAdultThreshold: year === 2027 ? 30137 : fed(28798),
     caregiverSpouseMinimum: fed(8624),
-    ontarioCaregiverMax: on(6008), ontarioCaregiverThreshold: on(26562),
+    ontarioCaregiverMax: year === 2027 ? 6251 : on(6008), ontarioCaregiverThreshold: year === 2027 ? 27635 : on(26562),
   };
 }
 export function medicalBase(ctx: UserContext, netIncome: number, ontario = false) {

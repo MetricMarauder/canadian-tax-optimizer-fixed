@@ -5,9 +5,9 @@ import { SITE_NAME } from '@/lib/site';
 import { getConfig } from '@/lib/tax/config';
 
 export const metadata: Metadata = {
-  title: `CPP and EI rates for 2025 and 2026 | ${SITE_NAME}`,
+  title: `CPP and EI rates for 2025 to 2027 | ${SITE_NAME}`,
   description:
-    'CPP, CPP2 and EI employee contribution rates and maximum earnings for 2025 and 2026, and how they affect your tax.',
+    'CPP, CPP2 and EI employee contribution rates and maximum earnings for 2025 to 2027, and how they affect your tax.',
 };
 
 function maxCpp(p: ReturnType<typeof getConfig>['payroll']) {
@@ -19,12 +19,14 @@ function maxCpp(p: ReturnType<typeof getConfig>['payroll']) {
 export default function CppEiPage() {
   const p25 = getConfig(2025).payroll;
   const p26 = getConfig(2026).payroll;
+  const p27 = getConfig(2027).payroll;
+  const m27 = maxCpp(p27);
   const m25 = maxCpp(p25);
   const m26 = maxCpp(p26);
 
   return (
     <GuideShell
-      title="CPP and EI contribution rates for 2025 and 2026"
+      title="CPP and EI contribution rates for 2025 to 2027"
       intro={
         <p>
           If you work for an employer, Canada Pension Plan (CPP) contributions and Employment Insurance (EI) premiums
@@ -36,19 +38,20 @@ export default function CppEiPage() {
     >
       <h2>CPP (employee share)</h2>
       <DataTable
-        head={['', '2026', '2025']}
+        head={['', '2027', '2026', '2025']}
         rows={[
-          ['Maximum pensionable earnings (YMPE)', money(p26.cpp.ympe), money(p25.cpp.ympe)],
-          ['Basic exemption', money(p26.cpp.basicExemption), money(p25.cpp.basicExemption)],
+          ['Maximum pensionable earnings (YMPE)', money(p27.cpp.ympe), money(p26.cpp.ympe), money(p25.cpp.ympe)],
+          ['Basic exemption', money(p27.cpp.basicExemption), money(p26.cpp.basicExemption), money(p25.cpp.basicExemption)],
           [
             'Contribution rate',
+            pct(p27.cpp.baseRate + p27.cpp.firstEnhancedRate),
             pct(p26.cpp.baseRate + p26.cpp.firstEnhancedRate),
             pct(p25.cpp.baseRate + p25.cpp.firstEnhancedRate),
           ],
-          ['Maximum contribution', money(m26.base), money(m25.base)],
-          ['Second ceiling for CPP2 (YAMPE)', money(p26.cpp.yampe), money(p25.cpp.yampe)],
-          ['CPP2 rate', pct(p26.cpp.cpp2Rate), pct(p25.cpp.cpp2Rate)],
-          ['Maximum CPP2 contribution', money(m26.cpp2), money(m25.cpp2)],
+          ['Maximum contribution', money(m27.base), money(m26.base), money(m25.base)],
+          ['Second ceiling for CPP2 (YAMPE)', money(p27.cpp.yampe), money(p26.cpp.yampe), money(p25.cpp.yampe)],
+          ['CPP2 rate', pct(p27.cpp.cpp2Rate), pct(p26.cpp.cpp2Rate), pct(p25.cpp.cpp2Rate)],
+          ['Maximum CPP2 contribution', money(m27.cpp2), money(m26.cpp2), money(m25.cpp2)],
         ]}
       />
       <p>
@@ -58,12 +61,12 @@ export default function CppEiPage() {
 
       <h2>EI premiums (employee share)</h2>
       <DataTable
-        head={['', '2026', '2025']}
+        head={['', '2027', '2026', '2025']}
         rows={[
-          ['Maximum insurable earnings', money(p26.ei.maxInsurableEarnings), money(p25.ei.maxInsurableEarnings)],
-          ['Premium rate', pct(p26.ei.rate), pct(p25.ei.rate)],
-          ['Maximum premium', money(p26.ei.maxInsurableEarnings * p26.ei.rate), money(p25.ei.maxInsurableEarnings * p25.ei.rate)],
-          ['Rate in Quebec', pct(p26.ei.quebecRate), pct(p25.ei.quebecRate)],
+          ['Maximum insurable earnings', money(p27.ei.maxInsurableEarnings), money(p26.ei.maxInsurableEarnings), money(p25.ei.maxInsurableEarnings)],
+          ['Premium rate', pct(p27.ei.rate), pct(p26.ei.rate), pct(p25.ei.rate)],
+          ['Maximum premium', money(p27.ei.maxInsurableEarnings * p27.ei.rate), money(p26.ei.maxInsurableEarnings * p26.ei.rate), money(p25.ei.maxInsurableEarnings * p25.ei.rate)],
+          ['Rate in Quebec', pct(p27.ei.quebecRate), pct(p26.ei.quebecRate), pct(p25.ei.quebecRate)],
         ]}
       />
 
@@ -92,3 +95,4 @@ export default function CppEiPage() {
     </GuideShell>
   );
 }
+

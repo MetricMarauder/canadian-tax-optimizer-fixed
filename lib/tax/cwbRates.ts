@@ -1,7 +1,7 @@
 import type { ProvinceCode, TaxYearConfig } from '@/lib/tax/config';
 
 /** 2025 Schedule 6 variants: 5000, 5009 (AB), 5005 (QC), 5014 (NU).
- * Province-specific 2026 amounts are estimates, indexed at 2% like the general config. */
+ * Province-specific 2026 and 2027 amounts are estimates, indexed at 2% and 2.6%. */
 export function cwbRates(config: TaxYearConfig, province: ProvinceCode, spouse: boolean, dependant: boolean) {
   const g = config.benefits.cwb;
   const family = spouse || dependant;
@@ -12,7 +12,12 @@ export function cwbRates(config: TaxYearConfig, province: ProvinceCode, spouse: 
     disabilityMax: g.disabilityMax, disabilityStart: family ? g.disabilityFamilyStart : g.disabilitySingleStart,
     disabilityReduction: g.phaseOutRate,
   };
-  const index = (x: number) => config.year === 2025 ? x : Math.round(x * 1.02 * (province === 'QC' ? 100 : 1)) / (province === 'QC' ? 100 : 1);
+  const precision = province === 'QC' ? 100 : 1;
+  const index = (x: number) => {
+    if (config.year === 2025) return x;
+    const v26 = Math.round(x * 1.02 * precision) / precision;
+    return config.year === 2027 ? Math.round(v26 * 1.026 * precision) / precision : v26;
+  };
   if (province === 'AB') return {
     base: 2760, rate: .21, max: index(family ? 2619 : 1750),
     start: index(family ? 32772 : 26159), reduction: .15,

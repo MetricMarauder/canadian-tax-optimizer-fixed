@@ -10,9 +10,9 @@ import { PROVINCES } from '@/lib/tax/config';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   ...(validPublisher(ADVERTISING.publisherId) ? { other: { 'google-adsense-account': ADVERTISING.publisherId } } : {}),
-  title: 'Canadian Tax Refund Estimator (2025–2026)',
+  title: 'Canadian Tax Refund Estimator (2025–2027)',
   description:
-    'Free, private tax refund estimator for 2025 and 2026, for every province and territory. Optimizes credits between spouses. Not filing software.',
+    'Free, private tax refund estimator for 2025 to 2027, for every province and territory. Optimizes credits between spouses. Not filing software.',
 };
 
 const SITE_LINKS = [
@@ -60,8 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
             <p className="mt-8 text-xs text-slate-500">
               This is an estimate for planning, not filing software or tax advice. Results can differ from CRA or
-              Revenu Québec because of missing slips, special rules and rounding. 2026 figures are preliminary and will
-              be updated when CRA publishes them.
+              Revenu Québec because of missing slips, special rules and rounding. Some 2026 and 2027 figures are preliminary and will
+              be updated when final amounts are published.
             </p>
           </footer>
         </div>
